@@ -1,0 +1,14 @@
+earlyvo.org {
+	encode zstd gzip
+
+	handle /assets/* {
+		root * /srv/earlyvo
+		try_files /current{path} /previous{path}
+		file_server
+	}
+
+	handle {
+		root * /srv/earlyvo/current
+		file_server
+	}
+}

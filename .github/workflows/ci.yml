@@ -1,4 +1,4 @@
-name: CI
+name: CI and deploy
 
 on:
   push:
@@ -37,9 +37,59 @@ jobs:
           PLAYWRIGHT_PREVIEW: '1'
         run: npm test -- --workers=1
 
+      - name: Test the deployment script
+        run: python3 -m unittest discover -s tests -p test_deploy.py
+
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earlyvo-dist
           path: dist/
           if-no-files-found: error
+
+  deploy:
+    name: Deploy to earlyvo.org
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: earlyvo-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://earlyvo.org
+
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: earlyvo-dist
+          path: dist
+
+      - name: Publish the verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.EARLYVO_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo 'A newer commit is on main. This run did not publish.'
+            exit 1
+          fi
+          test -n "$DEPLOY_KEY"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/deploy_key"
+          unset DEPLOY_KEY GH_TOKEN
+          printf '%s\n' 'earlyvo.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIoebnN2js/lJL7JrMJLhwLpVetEMadmLlHczwLNqQzP' > "$ssh_dir/known_hosts"
+          tar -C dist -czf - . | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key" \
+            earlyvo-deploy@earlyvo.org "deploy $GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Check the public site
+        run: |
+          curl --fail --silent --show-error --max-time 15 https://earlyvo.org/ --output /dev/null
+          curl --fail --silent --show-error --max-time 15 https://earlyvo.org/partner/ --output /dev/null
