@@ -1,0 +1,335 @@
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleUserRound, Clock3, Coffee, Croissant, House, MapPin, Search, Users, Utensils } from 'lucide-react';
+import { StrictMode, useEffect, useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import logo from '../design/лого и слоган.png';
+import promotion from '../design/Flower Shop-Campaign/Early booking promotion.png';
+import cafeDetails from '../design/Flower Shop-Campaign/03- Cafe Details.png';
+import cafeCatalog from '../design/Flower Shop-Campaign/02- Cafe Catalog.png';
+import homeScreen from '../design/Flower Shop-Campaign/01- Home Screen.png';
+import cafePhotos from '../design/cafe-photos.jpg';
+import { AccountForm, Profile } from './account';
+import { BookingCalendar, BookingFacts } from './booking-calendar';
+import { bookingDates, canCancel, categories, discountTerms, formatDate, slotsFor, venues, type Booking, type Category, type Venue } from './booking';
+import { isValidPhone, readSession, writeSession, type DemoAccount, type ProfileDetails } from './demo-session';
+import './styles.css';
+
+const photos = { juniper: cafeDetails, crumb: cafeCatalog, sierra: homeScreen };
+const categoryIcons = { Coffee, Desserts: Croissant, Brunch: Utensils };
+const popularVenues = venues.slice(0, 6);
+const bookingStorageKey = 'earlyvo-demo-bookings';
+const introKey = 'earlyvo-intro-seen';
+const accountsKey = 'earlyvo-demo-accounts';
+const signInKey = 'earlyvo-demo-sign-in';
+const footerPages = [
+  { id: 'privacy', title: 'Privacy policy' },
+  { id: 'terms', title: 'Terms of use' },
+  { id: 'help', title: 'Help' },
+];
+
+function VenuePhoto({ venue }: { venue: Venue }) {
+  if (typeof venue.image === 'number') {
+    const position = `${(venue.image % 3) * 50}% ${venue.image < 3 ? 0 : 100}%`;
+    return <div className="venue-photo" aria-hidden="true"><div className={venue.image >= 4 ? 'venue-tile tabletop' : 'venue-tile'} style={{ backgroundImage: `url(${cafePhotos})`, backgroundPosition: position }} /></div>;
+  }
+  return <div className={`venue-photo ${venue.image}`} aria-hidden="true"><img src={photos[venue.image]} alt="" /></div>;
+}
+
+function VenueCard({ venue }: { venue: Venue }) {
+  return (
+    <article className="venue-card">
+      <a className="card-link" href={`#/cafe/${venue.id}`} aria-label={`View ${venue.name}`}>
+        <div className="card-image"><VenuePhoto venue={venue} /><span className="discount-pill">Up to {venue.discount}% off</span></div>
+        <div className="card-body">
+          <div><p className="venue-meta">{venue.category} · {venue.area}</p><h3>{venue.name}</h3></div>
+          <span className="card-arrow"><ArrowRight size={20} /></span>
+        </div>
+      </a>
+    </article>
+  );
+}
+
+function VenueGrid({ items }: { items: readonly Venue[] }) {
+  return <div className="card-grid">{items.map((venue) => <VenueCard key={venue.id} venue={venue} />)}</div>;
+}
+
+function Home() {
+  return (
+    <>
+      <section className="hero">
+        <div className="hero-copy">
+          <h1>Book early,<br /><em>pay less.</em></h1>
+          <p>Book a table in advance and save at cafés and restaurants around Bishkek.</p>
+          <a className="button primary" href="#/explore">Explore cafés <ArrowRight size={18} aria-hidden="true" /></a>
+        </div>
+        <div className="hero-art" aria-hidden="true"><img src={promotion} width={358} height={156} alt="" /></div>
+      </section>
+      <section className="catalog" aria-labelledby="catalog-title">
+        <div className="catalog-heading">
+          <h2 id="catalog-title">Popular cafés</h2>
+          <a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a>
+        </div>
+        <VenueGrid items={popularVenues} />
+      </section>
+    </>
+  );
+}
+
+function SearchCatalog() {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<Category>();
+  const terms = query.trim().toLowerCase();
+  const visible = venues.filter((venue) => (!category || venue.category === category) && `${venue.name} ${venue.category} ${venue.area}`.toLowerCase().includes(terms));
+
+  return (
+    <section className="catalog" aria-labelledby="catalog-title">
+      <div className="catalog-heading">
+        <h1 id="catalog-title">Explore cafés</h1>
+        <label className="search"><Search size={19} aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search cafés…" aria-label="Search cafés" /></label>
+      </div>
+      <div className="filters" role="group" aria-label="Café categories">
+        <button className="filter" aria-pressed={!category} onClick={() => setCategory(undefined)}>All cafés</button>
+        {categories.map((item) => {
+          const Icon = categoryIcons[item];
+          return <button key={item} className="filter" aria-pressed={category === item} onClick={() => setCategory(category === item ? undefined : item)}><Icon size={18} aria-hidden="true" />{item}</button>;
+        })}
+      </div>
+      {visible.length ? <VenueGrid items={visible} /> : <p role="status" className="empty">No cafés found. Try a different search or category.</p>}
+    </section>
+  );
+}
+
+function VenueDetails({ venue, bookings }: { venue: Venue; bookings: Booking[] }) {
+  const dates = bookingDates();
+  const [date, setDate] = useState(dates[0]);
+  const [time, setTime] = useState('');
+  const slots = slotsFor(venue, date, bookings);
+  const selected = slots.find((slot) => slot.time === time && slot.remaining) ?? slots.find((slot) => slot.remaining);
+
+  return (
+    <section className="inner">
+      <a className="back" href="#/explore"><ArrowLeft size={18} /> Explore cafés</a>
+      <div className="venue-layout">
+        <div className="details-image"><VenuePhoto venue={venue} /></div>
+        <div className="venue-copy">
+          <p className="venue-meta">{venue.category} · {venue.area}</p>
+          <h1>{venue.name}</h1>
+          <p>{venue.description}</p>
+          <ul className="facts"><li><MapPin size={18} />{venue.address}, Bishkek</li><li><Clock3 size={18} />{venue.hours}</li></ul>
+          <h2>Early booking offers</h2>
+          <label className="field offer-date">Visit date<select value={date} onChange={(event) => setDate(event.target.value)}>{dates.map((day) => <option value={day} key={day}>{formatDate(day, { weekday: 'short', day: 'numeric', month: 'long' })}</option>)}</select></label>
+          <div className="choices offer-times" role="group" aria-label="Available times">
+            {slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={selected?.time === slot.time} onClick={() => setTime(slot.time)}><strong>{slot.time}</strong><span>{slot.discount}% off</span><small>{slot.remaining ? `${slot.remaining} ${slot.remaining === 1 ? 'table' : 'tables'} left` : 'Sold out'}</small></button>)}
+          </div>
+          <p className="terms">{discountTerms}</p>
+          {selected ? <a className="button primary book-table" href={`#/book/${venue.id}/${selected.time}/${date}`}>Book a table <ArrowRight size={18} /></a> : <p className="terms" role="status">No tables left for this date. Choose another date.</p>}
+        </div>
+      </div>
+      <div className="menu"><h2>Menu highlights</h2><ul>{venue.menu.map((item) => <li key={item}>{item}</li>)}</ul></div>
+    </section>
+  );
+}
+
+function BookingForm({ venue, initialTime, initialDate, account, bookings, onBook }: { venue: Venue; initialTime?: string; initialDate?: string; account: DemoAccount; bookings: Booking[]; onBook: (booking: Booking) => string | undefined }) {
+  const dates = bookingDates();
+  const [date, setDate] = useState(initialDate && dates.includes(initialDate) ? initialDate : dates[0]);
+  const slots = slotsFor(venue, date, bookings);
+  const [time, setTime] = useState(slots.find((slot) => slot.time === initialTime)?.time ?? slots[0].time);
+  const [guests, setGuests] = useState(2);
+  const [error, setError] = useState('');
+  const selected = slots.find((slot) => slot.time === time) ?? slots[0];
+  const discount = selected.discount;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (!String(data.get('name')).trim() || !isValidPhone(String(data.get('phone')))) {
+      setError('Enter your name and a phone number with 7 to 15 digits.');
+      return;
+    }
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const bookingError = onBook({ id, accountEmail: account.email, venueId: venue.id, date, time, guests, discount, status: 'confirmed' });
+    if (bookingError) setError(bookingError);
+  }
+
+  return (
+    <section className="inner">
+      <a className="back" href={`#/cafe/${venue.id}`}><ArrowLeft size={18} /> {venue.name}</a>
+      <h1>Book a table</h1>
+      <form className="booking-layout" onSubmit={submit} onChange={() => setError('')}>
+        <div className="booking-fields">
+          <fieldset>
+            <legend>Select a date</legend>
+            <div className="choices dates">{dates.slice(0, 5).map((day) => <button type="button" className="choice" key={day} aria-pressed={day === date} aria-label={formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => { setDate(day); setError(''); }}><span>{formatDate(day, { weekday: 'short' })}</span><strong>{formatDate(day, { day: 'numeric' })}</strong><span>{formatDate(day, { month: 'short' })}</span></button>)}</div>
+            <label className="field booking-date-field">Choose another date<input type="date" value={date} min={dates[0]} max={dates[dates.length - 1]} onChange={(event) => { if (dates.includes(event.target.value)) setDate(event.target.value); }} required /></label>
+          </fieldset>
+          <fieldset><legend>Select a time</legend><div className="choices">{slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={slot.time === time} onClick={() => { setTime(slot.time); setError(''); }}><strong>{slot.time}</strong><span>{slot.discount}% off</span>{!slot.remaining && <small>Sold out</small>}</button>)}</div></fieldset>
+          <label className="field guest-count">Number of guests<select value={guests} onChange={(event) => setGuests(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((count) => <option key={count} value={count}>{count} {count === 1 ? 'guest' : 'guests'}</option>)}</select></label>
+          <div className="contact-fields">
+            <label className="field">Your name<input name="name" autoComplete="name" defaultValue={[account.name, account.lastName].filter(Boolean).join(' ')} maxLength={161} required /></label>
+            <label className="field">Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={30} defaultValue={account.phone} placeholder="+996" required /></label>
+          </div>
+        </div>
+        <aside className="booking-summary" aria-label="Booking summary">
+          <h2>{venue.name}</h2><ul className="facts"><li><MapPin size={18} />{venue.address}, Bishkek</li><li><CalendarDays size={18} />{formatDate(date, { weekday: 'short', day: 'numeric', month: 'long' })} · {time}</li><li><Users size={18} />{guests} {guests === 1 ? 'guest' : 'guests'}</li></ul>
+          <div className="your-discount"><span>Your discount</span><strong>{discount}% off</strong></div>
+          <p className="terms">{discountTerms}</p>
+          <p className="terms">Demo booking. Your contact details stay on this form.</p>
+          {!selected.remaining && <p className="error" role="status">No tables left at this time. Choose another slot.</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="button primary" type="submit" disabled={!selected.remaining}>Confirm booking <ArrowRight size={18} /></button>
+        </aside>
+      </form>
+    </section>
+  );
+}
+
+function Confirmation({ booking }: { booking: Booking }) {
+  const venue = venues.find((item) => item.id === booking.venueId);
+  return (
+    <section className="confirmation">
+      <span className="confirmation-icon"><Check size={36} /></span>
+      <h1>{booking.status === 'confirmed' ? 'Booking confirmed!' : 'Booking cancelled'}</h1>
+      <p>{venue?.name} · {venue?.address}, Bishkek</p>
+      <p className="venue-meta">Booking reference {booking.id}</p>
+      <BookingFacts booking={booking} />
+      {booking.status === 'confirmed' && <p className="terms">{discountTerms}</p>}
+      <a className="button primary" href={`#/bookings/${booking.id}`}>View my bookings <ArrowRight size={18} /></a>
+    </section>
+  );
+}
+
+function SiteFooter({ signedIn }: { signedIn: boolean }) {
+  return (
+    <footer className="footer">
+      <div className="shell footer-grid">
+        <div className="footer-brand">
+          <a className="wordmark" href="#/" aria-label="Earlyvo home"><img src={logo} alt="Earlyvo" /></a>
+          <p>Book early, pay less.</p>
+          <span><MapPin size={16} />Bishkek, Kyrgyzstan</span>
+        </div>
+        <nav aria-label="Explore Earlyvo">
+          <h2>Explore</h2>
+          <a href="#/">Home</a>
+          <a href="#/explore">Search cafés</a>
+          {signedIn && <a href="#/bookings">My bookings</a>}
+          <a href="#/profile">Profile</a>
+        </nav>
+        <nav aria-label="Earlyvo information">
+          <h2>Information</h2>
+          {footerPages.map(({ id, title }) => <a key={id} href={`#/${id}`}>{title}</a>)}
+          <a href="/partner/">Partner portal</a>
+        </nav>
+      </div>
+      <div className="shell footer-bottom">© {new Date().getFullYear()} Earlyvo</div>
+    </footer>
+  );
+}
+
+function App() {
+  const [route, setRoute] = useState(location.hash);
+  const [intro, setIntro] = useState(() => !readSession(introKey, false));
+  const [bookings, setBookings] = useState(() => readSession<Booking[]>(bookingStorageKey, []));
+  const [accounts, setAccounts] = useState(() => readSession<DemoAccount[]>(accountsKey, []));
+  const [email, setEmail] = useState(() => readSession(signInKey, ''));
+  const [, page, id, time, date] = route.split('/');
+  const venue = venues.find((item) => item.id === id);
+  const account = accounts.find((item) => item.email === email);
+  const myBookings = account ? bookings.filter((item) => item.accountEmail === account.email) : [];
+  const booking = myBookings.find((item) => item.id === id);
+  const footerPage = footerPages.find((item) => item.id === page);
+  const active = page === 'bookings' || page === 'confirmed' ? (account ? 'bookings' : 'profile') : page === 'profile' || page === 'login' || page === 'register' ? 'profile' : page && !footerPage ? 'explore' : page;
+
+  useEffect(() => {
+    const navigate = () => {
+      setRoute(location.hash);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+
+  useEffect(() => {
+    if (!intro) document.getElementById('main-content')?.focus({ preventScroll: true });
+  }, [route, intro, email]);
+
+  useEffect(() => {
+    if (!intro) return;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => {
+      writeSession(introKey, true);
+      setIntro(false);
+    }, reducedMotion ? 200 : 1450);
+    return () => window.clearTimeout(timer);
+  }, [intro]);
+
+  useEffect(() => writeSession(bookingStorageKey, bookings), [bookings]);
+  useEffect(() => writeSession(accountsKey, accounts), [accounts]);
+  useEffect(() => writeSession(signInKey, email), [email]);
+
+  function signIn(next: DemoAccount) {
+    if (location.hash !== route) return;
+    if (!accounts.some((item) => item.email === next.email)) setAccounts([...accounts, next]);
+    setBookings((items) => items.map((item) => item.accountEmail ? item : { ...item, accountEmail: next.email }));
+    setEmail(next.email);
+    if (page === 'login' || page === 'register') location.hash = '/profile';
+  }
+
+  function book(next: Booking) {
+    if (!account || !venue) return 'Sign in to confirm your booking.';
+    if (myBookings.some((item) => item.status === 'confirmed' && item.venueId === next.venueId && item.date === next.date && item.time === next.time)) return 'You already booked this time at this café. Choose a different time or cancel the existing booking.';
+    if (!bookingDates().includes(next.date) || !slotsFor(venue, next.date, bookings).some((slot) => slot.time === next.time && slot.remaining)) return 'This time is no longer available. Choose another slot.';
+    setBookings([{ ...next, createdAt: new Date().toISOString() }, ...bookings]);
+    location.hash = `/confirmed/${next.id}`;
+  }
+
+  function saveProfile(details: ProfileDetails) {
+    setAccounts((items) => items.map((item) => item.email === account?.email ? { ...item, ...details } : item));
+  }
+
+  function cancelBooking(id: string) {
+    setBookings((items) => items.map((item) => item.id === id && item.accountEmail === account?.email && canCancel(item) ? { ...item, status: 'cancelled' } : item));
+  }
+
+  let screen;
+  if (!page) screen = <Home />;
+  else if (page === 'explore') screen = <SearchCatalog />;
+  else if (page === 'cafe' && venue) screen = <VenueDetails key={venue.id} venue={venue} bookings={bookings} />;
+  else if (page === 'profile' || ((page === 'login' || page === 'register') && account)) screen = <Profile account={account} onSave={saveProfile} onSignOut={() => setEmail('')} />;
+  else if (page === 'login' || page === 'register') screen = <AccountForm key={route} accounts={accounts} initialMode={page} onSignIn={signIn} />;
+  else if (page === 'book' && venue) screen = account
+    ? <BookingForm key={route} venue={venue} initialTime={time} initialDate={date} account={account} bookings={bookings} onBook={book} />
+    : <AccountForm key={route} accounts={accounts} initialMode="register" context={`Continue to your table at ${venue.name}${time ? ` at ${time}` : ''}.`} onSignIn={signIn} />;
+  else if (!account && (page === 'bookings' || page === 'confirmed')) screen = <AccountForm key={route} accounts={accounts} initialMode="login" context="Sign in to see your bookings." onSignIn={signIn} />;
+  else if (page === 'confirmed' && booking) screen = <Confirmation booking={booking} />;
+  else if (page === 'bookings') screen = <BookingCalendar key={route} bookings={myBookings} initialBooking={booking} onCancel={cancelBooking} />;
+  else if (footerPage) screen = <section className="inner information-page"><a className="back" href="#/"><ArrowLeft size={18} />Home</a><h1>{footerPage.title}</h1><p className="terms">This page is being prepared for the Earlyvo launch.</p></section>;
+  else screen = <section className="inner"><h1>Page not found</h1><a className="button primary" href="#/explore">Explore cafés <ArrowRight size={18} /></a></section>;
+
+  return (
+    <>
+      {intro && <div className="splash" aria-hidden="true"><div className="splash-brand"><img src={logo} alt="" /></div><p>Book early, pay less.</p></div>}
+      <div className="site-frame" inert={intro}>
+        <a className="skip-link" href="#main-content" onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}>Skip to content</a>
+        <header className="site-header">
+          <div className="shell header-content">
+            <a className="wordmark" href="#/" aria-label="Earlyvo home"><img src={logo} alt="Earlyvo" /></a>
+            <nav className="nav" aria-label="Main navigation">
+              <a aria-current={!active ? 'page' : undefined} href="#/"><House size={18} />Home</a>
+              <a aria-current={active === 'explore' ? 'page' : undefined} href="#/explore"><Search size={18} /><span className="desktop-nav-label">Explore</span><span className="touch-nav-label">Search</span></a>
+              {account && <a aria-current={active === 'bookings' ? 'page' : undefined} href="#/bookings"><CalendarDays size={18} /><span className="desktop-nav-label">My bookings</span><span className="touch-nav-label">Bookings</span></a>}
+              <a aria-current={active === 'profile' ? 'page' : undefined} href="#/profile"><CircleUserRound size={18} />Profile</a>
+            </nav>
+            <span className="location"><MapPin size={16} />Bishkek, Kyrgyzstan</span>
+          </div>
+        </header>
+        <main className="shell" id="main-content" tabIndex={-1}>{screen}</main>
+        <SiteFooter signedIn={Boolean(account)} />
+      </div>
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

@@ -1,0 +1,105 @@
+.partner { --partner-ink: #26184c; min-height: 100dvh; }
+.partner h1 { font-size: clamp(2rem, 5vw, 3.35rem); }
+.partner h2 { font-size: clamp(1.25rem, 3vw, 1.55rem); }
+.partner h3 { font-size: 1.12rem; }
+.partner small { color: var(--muted); }
+.partner-entry { display: grid; grid-template-columns: 1fr 1fr; background: var(--white); }
+.partner-entry-card { align-self: center; justify-self: center; display: grid; gap: 19px; max-width: 480px; padding: 30px; }
+.partner-entry-card p { color: var(--muted); line-height: 1.55; }
+.partner-entry-card .button { justify-self: start; }
+.partner-entry-photo, .partner-venue-photo { background-color: var(--lavender); background-image: linear-gradient(0deg, #25104f42, #25104f08), url('../../design/cafe-photos.jpg'); background-repeat: no-repeat; background-size: cover, 300% auto; background-position: center, 50% 10%; }
+.partner-entry-photo { background-size: cover, auto 200%; }
+.partner-shell { display: grid; grid-template-columns: 238px minmax(0, 1fr); }
+.partner-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: 22px; height: 100dvh; border-right: 1px solid var(--border); background: var(--white); padding: 24px 16px 17px; }
+.partner-brand { display: grid; gap: 2px; padding-inline: 6px; }
+.partner-brand > span { color: var(--muted); font-size: .84rem; }
+.partner-venue { display: flex; align-items: center; gap: 10px; padding: 10px; background: var(--lavender); border-radius: 13px; min-width: 0; }
+.partner-venue strong, .partner-venue small { display: block; overflow-wrap: anywhere; }
+.partner-venue-icon { display: grid; flex-shrink: 0; place-items: center; width: 38px; height: 38px; border-radius: 9px; background: var(--white); color: #5424bc; }
+.partner-sidebar nav, .partner-sidebar-bottom { display: grid; gap: 5px; }
+.partner-sidebar nav a, .partner-sidebar-bottom a, .partner-sidebar-bottom button { display: flex; align-items: center; gap: 9px; min-height: 44px; border-radius: 10px; padding: 7px 10px; border: 0; background: transparent; text-align: left; color: var(--muted); font-weight: 650; }
+.partner-sidebar nav a:hover, .partner-sidebar nav a[aria-current], .partner-sidebar-bottom :is(a, button):hover { color: #5424bc; background: var(--lavender); }
+.partner-sidebar-bottom { margin-top: auto; }
+.partner-content { width: min(100%, 1390px); min-width: 0; padding: 26px clamp(18px, 4vw, 56px) 46px; margin-inline: auto; }
+.partner-context { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; color: var(--muted); font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
+.partner-demo-tag { flex-shrink: 0; border: 1px solid #ded0fa; background: var(--lavender); color: #5424bc; border-radius: 100px; padding: 5px 10px; }
+.partner-welcome { display: flex; align-items: center; min-height: 209px; background: linear-gradient(105deg, #261050 38%, #44227acc 66%, #48228035), url('../../design/cafe-photos.jpg') 50% 13% / 300% auto; border-radius: 22px; padding: clamp(19px, 4vw, 34px); color: var(--white); }
+.partner-welcome h1 { margin: 7px 0 9px; }
+.partner-welcome p { color: #f1e7ff; line-height: 1.5; }
+.partner-page-title { margin: 0 0 20px; }
+.partner-page-title p { color: var(--muted); margin-top: 9px; line-height: 1.45; }
+.partner-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin: 17px 0; }
+.partner-panel { min-width: 0; background: var(--white); border: 1px solid var(--border); border-radius: 17px; padding: clamp(14px, 2vw, 23px); }
+.partner-metrics .partner-panel { display: grid; gap: 7px; align-content: start; }
+.partner-metrics svg, .partner-preview svg, .partner-empty svg { color: #6530db; }
+.partner-metrics span { color: var(--muted); font-size: .87rem; }
+.partner-metrics strong { font-size: 1.9rem; color: var(--partner-ink); line-height: 1.1; }
+.partner-section-title, .partner-actions, .partner-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.partner-section-title { justify-content: space-between; margin-bottom: 12px; }
+.partner-link { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: 40px; color: #5424bc; font-weight: 700; }
+.partner-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.partner-columns { display: grid; grid-template-columns: minmax(0, 1.23fr) minmax(290px, 1fr); align-items: start; gap: 16px; }
+.partner-muted { color: var(--muted); line-height: 1.45; font-size: .9rem; }
+.partner-muted:empty { display: none; }
+.partner-list { display: grid; }
+.partner-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 12px 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.partner-row:last-child { border-bottom: 0; }
+a.partner-row { border-radius: 9px; }
+a.partner-row:hover, a.partner-row[aria-current] { background: #f8f4ff; }
+.partner-row-main { flex: 1 0 120px; display: grid; gap: 4px; }
+.partner-status { display: inline-flex; padding: 5px 8px; border-radius: 100px; background: #f1eef5; color: #574d63; font-size: .76rem; font-weight: 700; }
+.partner-status.confirmed { background: var(--lavender); color: #5424bc; }
+.partner-status.arrived { background: #e6f6ee; color: #186547; }
+.partner-status.noShow, .partner-status.cancelled { background: #fff0f1; color: #a22537; }
+.partner-details { display: grid; gap: 12px; }
+.partner-details h2 { scroll-margin-top: 12px; }
+.partner-details .partner-section-title { margin-bottom: 0; }
+.partner-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 12px; background: #faf8fd; border-radius: 11px; }
+.partner-facts dt { font-size: .82rem; color: var(--muted); }
+.partner-facts dd { margin: 5px 0 0; overflow-wrap: anywhere; }
+.partner-facts a, .partner-preview p { display: flex; align-items: center; gap: 6px; }
+.partner-facts a { color: #5424bc; }
+.partner-filters { margin-bottom: 12px; }
+.partner-form { display: grid; gap: 13px; }
+.partner-form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.partner-form textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; color: var(--ink); border: 1px solid #d9c9fa; border-radius: 10px; padding: 8px 10px; }
+.partner-checkbox { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.partner-checkbox input { width: 18px; height: 18px; accent-color: var(--purple); }
+.partner-actions .button { min-height: 44px; padding-inline: 12px; }
+.partner-preview { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.partner-venue-photo { height: 140px; border-radius: 11px; }
+.partner-menu-group { margin-top: 15px; }
+.partner-empty { display: grid; gap: 8px; margin-top: 8px; }
+.partner-message { padding: 10px; border-radius: 8px; background: var(--lavender); overflow-wrap: anywhere; }
+
+@media (max-width: 1050px) {
+  .partner-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 900px) {
+  .partner-shell { display: block; }
+  .partner-sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 10px 14px; gap: 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .partner-brand { padding-inline: 0; }
+  .partner-brand > span, .partner-venue { display: none; }
+  .partner-sidebar-bottom { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .partner-sidebar-bottom a, .partner-sidebar-bottom button { min-height: 44px; font-size: .82rem; }
+  .partner-sidebar nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .partner-sidebar nav a { justify-content: center; flex-direction: column; gap: 3px; padding: 5px 2px; font-size: .76rem; }
+  .partner-content { padding-top: 17px; }
+}
+
+@media (max-width: 520px) {
+  .partner-entry { display: flex; flex-direction: column; }
+  .partner-entry-photo { order: -1; width: 100%; height: 30vh; background-size: cover, 300% auto; }
+  .partner-entry-card { align-self: stretch; }
+  .partner-sidebar-bottom a { display: none; }
+  .partner-content { padding-inline: 13px; }
+  .partner-welcome { min-height: 160px; background-position: center, 50% 5%; }
+  .partner-metrics { gap: 7px; }
+  .partner-metrics .partner-panel { padding: 10px; }
+  .partner-metrics span { font-size: .75rem; }
+  .partner-metrics strong { font-size: 1.5rem; }
+  .partner-row { column-gap: 9px; }
+  .partner-row-main { flex-basis: 104px; }
+  .partner-filters > label { flex: 1 1 125px; }
+}
