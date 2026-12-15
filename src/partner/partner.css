@@ -4,11 +4,17 @@
 .partner h3 { font-size: 1.12rem; }
 .partner small { color: var(--muted); }
 .partner-entry { display: grid; grid-template-columns: 1fr 1fr; background: var(--white); }
-.partner-entry-card { align-self: center; justify-self: center; display: grid; gap: 19px; max-width: 480px; padding: 30px; }
+.partner-entry-card { align-self: center; justify-self: center; display: grid; gap: 14px; width: min(100%, 495px); padding: 32px; }
 .partner-entry-card p { color: var(--muted); line-height: 1.55; }
+.partner-entry-card .error { color: #a22537; }
 .partner-entry-card .button { justify-self: start; }
-.partner-entry-photo, .partner-venue-photo { background-color: var(--lavender); background-image: linear-gradient(0deg, #25104f42, #25104f08), url('../../design/cafe-photos.jpg'); background-repeat: no-repeat; background-size: cover, 300% auto; background-position: center, 50% 10%; }
-.partner-entry-photo { background-size: cover, auto 200%; }
+.partner-entry-card > .partner-form { margin-top: 4px; }
+.partner-entry-card > .partner-form > .button { justify-self: stretch; }
+.partner-inline-link { color: #5424bc; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.partner-onboarding .partner-panel { padding: 0; border: none; }
+.partner-venue-photo { background: linear-gradient(0deg, #25104f42, #25104f08), url('../../design/cafe-photos.jpg') 50% 10% / 300% auto no-repeat var(--lavender); }
+.partner-entry-photo { position: relative; overflow: hidden; background: var(--lavender); }
+.partner-entry-photo::before { content: ''; position: absolute; width: max(100%, 100dvh, 800px); aspect-ratio: 1; top: 50%; left: 50%; transform: translate(-50%, -50%); background: linear-gradient(0deg, #25104f42, #25104f08), url('../../design/cafe-photos.jpg') 50% 0 / 300% 200% no-repeat; }
 .partner-shell { display: grid; grid-template-columns: 238px minmax(0, 1fr); }
 .partner-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: 22px; height: 100dvh; border-right: 1px solid var(--border); background: var(--white); padding: 24px 16px 17px; }
 .partner-brand { display: grid; gap: 2px; padding-inline: 6px; }
@@ -22,7 +28,6 @@
 .partner-sidebar-bottom { margin-top: auto; }
 .partner-content { width: min(100%, 1390px); min-width: 0; padding: 26px clamp(18px, 4vw, 56px) 46px; margin-inline: auto; }
 .partner-context { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; color: var(--muted); font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
-.partner-demo-tag { flex-shrink: 0; border: 1px solid #ded0fa; background: var(--lavender); color: #5424bc; border-radius: 100px; padding: 5px 10px; }
 .partner-welcome { display: flex; align-items: center; min-height: 209px; background: linear-gradient(105deg, #261050 38%, #44227acc 66%, #48228035), url('../../design/cafe-photos.jpg') 50% 13% / 300% auto; border-radius: 22px; padding: clamp(19px, 4vw, 34px); color: var(--white); }
 .partner-welcome h1 { margin: 7px 0 9px; }
 .partner-welcome p { color: #f1e7ff; line-height: 1.5; }
@@ -90,8 +95,9 @@ a.partner-row:hover, a.partner-row[aria-current] { background: #f8f4ff; }
 
 @media (max-width: 520px) {
   .partner-entry { display: flex; flex-direction: column; }
-  .partner-entry-photo { order: -1; width: 100%; height: 30vh; background-size: cover, 300% auto; }
-  .partner-entry-card { align-self: stretch; }
+  .partner-entry-photo { order: -1; width: 100%; height: clamp(90px, 17vh, 150px); }
+  .partner-entry-photo::before { width: 100%; }
+  .partner-entry-card { align-self: center; padding: 19px; }
   .partner-sidebar-bottom a { display: none; }
   .partner-content { padding-inline: 13px; }
   .partner-welcome { min-height: 160px; background-position: center, 50% 5%; }

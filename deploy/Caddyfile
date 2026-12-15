@@ -1,4 +1,4 @@
-earlyvo.org {
+earlyvo.org, partner.earlyvo.org {
 	encode zstd gzip
 
 	handle /assets/* {

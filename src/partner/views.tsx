@@ -67,7 +67,7 @@ export function Bookings({ bookings, selectedId, onUpdate }: { bookings: VenueBo
   </div></>;
 }
 
-export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave: (next: VenueProfile) => void }) {
+export function VenueForm({ profile, onSave, submitLabel = 'Сохранить карточку' }: { profile: VenueProfile; onSave: (next: VenueProfile) => void; submitLabel?: string }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -82,15 +82,19 @@ export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave
     setMessage('Карточка сохранена.');
   }
 
-  return <><div className="partner-page-title"><h1>Заведение</h1><p>Информация для карточки кафе или ресторана.</p></div><div className="partner-columns">
-    <form className="partner-panel partner-form" onSubmit={submit} onChange={() => { setError(''); setMessage(''); }}>
+  return <form className="partner-panel partner-form" onSubmit={submit} onChange={() => { setError(''); setMessage(''); }}>
       <label className="field">Название<input name="name" defaultValue={profile.name} maxLength={100} required /></label>
       <label className="field">Адрес<input name="address" defaultValue={profile.address} maxLength={160} required /></label>
       <div className="partner-form-pair"><label className="field">Часы работы<input name="hours" defaultValue={profile.hours} maxLength={80} required /></label><label className="field">Телефон<input name="phone" type="tel" defaultValue={profile.phone} maxLength={30} required /></label></div>
       <label className="field">Описание<textarea name="description" defaultValue={profile.description} maxLength={600} required /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="partner-actions"><button type="submit" className="button primary">Сохранить карточку</button><span className="partner-muted" role="status">{message}</span></div>
-    </form>
+      <div className="partner-actions"><button type="submit" className="button primary">{submitLabel}</button><span className="partner-muted" role="status">{message}</span></div>
+    </form>;
+}
+
+export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave: (next: VenueProfile) => void }) {
+  return <><div className="partner-page-title"><h1>Заведение</h1><p>Информация для карточки кафе или ресторана.</p></div><div className="partner-columns">
+    <VenueForm profile={profile} onSave={onSave} />
     <section className="partner-panel partner-preview"><div className="partner-venue-photo" /><h2>{profile.name}</h2><p><MapPin size={17} aria-hidden="true" />{profile.address}</p><p><Clock3 size={17} aria-hidden="true" />{profile.hours}</p><p>{profile.description}</p></section>
   </div></>;
 }

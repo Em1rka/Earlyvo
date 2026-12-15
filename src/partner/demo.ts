@@ -54,26 +54,3 @@ export function slotProblem(next: Slot, data: PartnerDemo) {
 }
 
 export const blankSlot = (): Slot => ({ id: '', date: visitDate(1), time: '17:00', duration: 90, minGuests: 1, maxGuests: 6, tables: 4, deadlineHours: 12, discount: 20, terms: '', published: false });
-
-export function makeDemo(): PartnerDemo {
-  const terms = 'На блюда и безалкогольные напитки по основному меню.';
-  const slots = [
-    { ...blankSlot(), id: 'slot-a', date: visitDate(), time: '11:00', discount: 20, terms, published: true },
-    { ...blankSlot(), id: 'slot-b', date: visitDate(), time: '16:30', discount: 25, terms, published: true },
-    { ...blankSlot(), id: 'slot-c', date: visitDate(2), time: '15:00', discount: 20, terms, published: true },
-    { ...blankSlot(), id: 'slot-d', date: visitDate(-1), time: '14:00', discount: 15, terms, published: true },
-  ];
-  const names = ['Айдана Б.', 'Данияр К.', 'Алина Т.', 'Тимур А.'];
-  const bookings: VenueBooking[] = slots.map(({ id, date, time, duration, discount }, index) => ({ id: `EV-${1042 + index}`, slotId: id, date, time, duration, discount, terms, guest: names[index], phone: `+996 555 000 00${index + 1}`, party: [2, 4, 3, 2][index], status: 'confirmed' }));
-  bookings.push({ ...bookings[0], id: 'EV-1046', guest: 'Элина С.', phone: '+996 555 000 005', party: 2 });
-  return {
-    profile: { name: 'Juniper Coffee', address: 'Бишкек, проспект Чуй, 128', hours: '08:00–22:00', phone: '+996 555 000 010', description: 'Спешелти-кофе, завтраки и уютный зал в центре Бишкека.' },
-    menu: [
-      { id: 'm1', name: 'Флэт уайт', category: 'Кофе', price: 240, available: true },
-      { id: 'm2', name: 'Тост с авокадо', category: 'Завтраки', price: 420, available: true },
-      { id: 'm3', name: 'Булочка с корицей', category: 'Десерты', price: 190, available: true },
-    ],
-    slots,
-    bookings,
-  };
-}
