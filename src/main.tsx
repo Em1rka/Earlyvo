@@ -219,7 +219,7 @@ function SiteFooter({ signedIn }: { signedIn: boolean }) {
         <nav aria-label="Earlyvo information">
           <h2>Information</h2>
           {footerPages.map(({ id, title }) => <a key={id} href={`#/${id}`}>{title}</a>)}
-          <a href="/partner/">Partner portal</a>
+          <a href="https://partner.earlyvo.org/">Partner portal</a>
         </nav>
       </div>
       <div className="shell footer-bottom">© {new Date().getFullYear()} Earlyvo</div>

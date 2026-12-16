@@ -76,3 +76,14 @@ test('serves the partner entry at the subdomain root', async ({ page, baseURL })
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('redirects a legacy partner link to the subdomain and keeps the section', async ({ page, baseURL }) => {
+  await page.route('https://earlyvo.org/**', async (route) => {
+    const url = new URL(route.request().url());
+    await route.fulfill({ response: await page.request.get(`${baseURL}${url.pathname}${url.search}`) });
+  });
+  await page.route('https://partner.earlyvo.org/**', (route) => route.fulfill({ body: 'Partner portal' }));
+
+  await page.goto('https://earlyvo.org/partner/?from=old#/overview');
+  await expect(page).toHaveURL('https://partner.earlyvo.org/?from=old#/overview');
+});
