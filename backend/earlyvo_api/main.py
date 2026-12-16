@@ -2,6 +2,7 @@ import os
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from secrets import token_urlsafe
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -53,6 +54,30 @@ def require_request_header(x_earlyvo_request: Annotated[str | None, Header()] = 
         raise HTTPException(403, 'request_not_allowed')
 
 
+def auth_throttle(enabled: bool):
+    window = -1
+    requests = 0
+    by_address: dict[str, int] = {}
+
+    async def limit(request: Request):
+        nonlocal window, requests
+        if not enabled:
+            return
+        minute = int(monotonic() // 60)
+        if minute != window:
+            window = minute
+            requests = 0
+            by_address.clear()
+        address = request.client.host if request.client else ''
+        count = by_address.get(address, 0)
+        if count >= 20 or requests >= 120:
+            raise HTTPException(429, 'too_many_attempts', headers={'Retry-After': '60', 'Cache-Control': 'no-store'})
+        by_address[address] = count + 1
+        requests += 1
+
+    return limit
+
+
 def token_digest(token: str | None) -> bytes | None:
     if token and len(token) == 43 and token.isascii():
         return sha256(token.encode()).digest()
@@ -72,7 +97,7 @@ def session_account(request: Request, role: str, cookie_name: str) -> dict:
     raise HTTPException(401, 'not_authenticated', headers={'Cache-Control': 'no-store'})
 
 
-def auth_router(role: Literal['partner', 'guest'], secure: bool) -> APIRouter:
+def auth_router(role: Literal['partner', 'guest'], secure: bool, limit) -> APIRouter:
     cookie_name = f'{"__Host-" if secure else ""}earlyvo_{role}'
     auth = APIRouter(prefix=f'/api/v1/{role}s/auth', tags=[f'{role.title()} auth'])
     mutations = [Depends(require_request_header)]
@@ -98,7 +123,7 @@ def auth_router(role: Literal['partner', 'guest'], secure: bool) -> APIRouter:
         response.headers['Cache-Control'] = 'no-store'
         response.set_cookie(cookie_name, token, max_age=SESSION_SECONDS, path='/', httponly=True, secure=secure, samesite='lax')
 
-    @auth.post('/register', response_model=Account, status_code=201, dependencies=mutations)
+    @auth.post('/register', response_model=Account, status_code=201, dependencies=[*mutations, Depends(limit)])
     def register(data: Registration, request: Request, response: Response):
         verifier = password_hash.hash(data.password.get_secret_value())
         with request.app.state.pool.connection() as connection:
@@ -112,7 +137,7 @@ def auth_router(role: Literal['partner', 'guest'], secure: bool) -> APIRouter:
         set_session(response, token)
         return account
 
-    @auth.post('/login', response_model=Account, dependencies=mutations)
+    @auth.post('/login', response_model=Account, dependencies=[*mutations, Depends(limit)])
     def login(data: Login, request: Request, response: Response):
         with request.app.state.pool.connection() as connection:
             account = connection.execute('''
@@ -169,14 +194,15 @@ def create_app(dsn: str | None = None, *, secure_cookies: bool | None = None) ->
     @app.get('/api/health')
     def health(request: Request):
         with request.app.state.pool.connection() as connection:
-            connection.execute('SELECT 1 FROM accounts LIMIT 1')
+            connection.execute('SELECT 1 FROM venues LIMIT 1')
         return {'status': 'ok'}
 
     def partner_identity(request: Request) -> UUID:
         return session_account(request, 'partner', '__Host-earlyvo_partner' if secure else 'earlyvo_partner')['id']
 
-    app.include_router(auth_router('partner', secure))
-    app.include_router(auth_router('guest', secure))
+    limit = auth_throttle(os.getenv('EARLYVO_AUTH_THROTTLE') == 'true')
+    app.include_router(auth_router('partner', secure, limit))
+    app.include_router(auth_router('guest', secure, limit))
     app.include_router(catalog_router(partner_identity, require_request_header))
     return app
 

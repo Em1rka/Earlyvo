@@ -99,6 +99,21 @@ def test_rejects_forged_requests_failed_login_and_expired_sessions(database):
         assert client.get(f'{AUTH}/me').status_code == 401
 
 
+def test_production_auth_limit_is_shared_across_roles(database, monkeypatch):
+    monkeypatch.setenv('EARLYVO_AUTH_THROTTLE', 'true')
+    clock = 120
+    monkeypatch.setattr('earlyvo_api.main.monotonic', lambda: clock)
+    with TestClient(create_app(database)) as client:
+        for _ in range(20):
+            assert client.post(f'{AUTH}/login', headers=HEADERS, json={}).status_code == 422
+        blocked = client.post('/api/v1/guests/auth/register', headers=HEADERS, json={})
+        assert blocked.status_code == 429
+        assert blocked.headers['retry-after'] == '60'
+        assert client.get('/api/health').status_code == 200
+        clock += 60
+        assert client.post(f'{AUTH}/login', headers=HEADERS, json={}).status_code == 422
+
+
 def test_duplicate_registration_is_atomic(database):
     with TestClient(create_app(database, secure_cookies=False)) as client:
         with ThreadPoolExecutor(max_workers=2) as workers:

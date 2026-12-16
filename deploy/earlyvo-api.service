@@ -1,0 +1,24 @@
+[Unit]
+Description=EarlyVo FastAPI
+Requires=postgresql@16-main.service
+After=postgresql@16-main.service
+
+[Service]
+User=earlyvo-api
+Group=earlyvo-api
+WorkingDirectory=/opt/earlyvo/api
+Environment=DATABASE_URL=postgresql:///earlyvo?host=/var/run/postgresql&user=earlyvo-api
+Environment=EARLYVO_AUTH_THROTTLE=true
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/opt/earlyvo/api/.venv/bin/python -m earlyvo_api.migrate
+ExecStart=/opt/earlyvo/api/.venv/bin/python -m uvicorn earlyvo_api.main:app --host 127.0.0.1 --port 8000 --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

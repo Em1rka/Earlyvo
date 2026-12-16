@@ -4,11 +4,13 @@ export const usesPartnerApi = import.meta.env.MODE === 'api' || import.meta.env.
 export const usesGuestApi = import.meta.env.MODE === 'api' || import.meta.env.VITE_GUEST_AUTH_API === 'true';
 
 const partnerMessages: Record<string, string> = {
+  too_many_attempts: 'Слишком много попыток. Попробуйте через минуту.',
   email_already_registered: 'На эту почту уже создан аккаунт. Войдите, чтобы продолжить.',
   invalid_credentials: 'Проверьте почту и пароль. Если аккаунта ещё нет, зарегистрируйтесь.',
   invalid_input: 'Проверьте данные формы. Пароль должен содержать от 8 до 128 символов.',
 };
 const guestMessages: Record<string, string> = {
+  too_many_attempts: 'Too many attempts. Try again in a minute.',
   email_already_registered: 'An account already uses this email. Sign in to continue.',
   invalid_credentials: 'The email or password is incorrect.',
   invalid_input: 'Check your details. Use a password with 8 to 128 characters.',

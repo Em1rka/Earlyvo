@@ -32,7 +32,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Test the production build
+      - name: Test the demo build
         env:
           PLAYWRIGHT_PREVIEW: '1'
         run: npm test -- --workers=1
@@ -51,9 +51,16 @@ jobs:
           cd backend
           ../.venv/bin/python -m pytest -q
 
-      - name: Test the customer and partner flows with the API
+      - name: Build the production frontend
+        env:
+          VITE_GUEST_AUTH_API: 'true'
+          VITE_PARTNER_AUTH_API: 'true'
+        run: npm run build
+
+      - name: Test the production build with the API
         env:
           PLAYWRIGHT_API: '1'
+          PLAYWRIGHT_PREVIEW: '1'
         run: npm test -- --workers=1
 
       - name: Test the deployment script
@@ -114,5 +121,7 @@ jobs:
 
       - name: Check the public site
         run: |
-          curl --fail --silent --show-error --max-time 15 https://earlyvo.org/ --output /dev/null
-          curl --fail --silent --show-error --max-time 15 https://earlyvo.org/partner/ --output /dev/null
+          for domain in earlyvo.org partner.earlyvo.org; do
+            curl --fail --silent --show-error --max-time 15 "https://$domain/" --output /dev/null
+            curl --fail --silent --show-error --max-time 15 "https://$domain/api/health" | jq -e '.status == "ok"'
+          done

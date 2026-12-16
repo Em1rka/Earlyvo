@@ -1,6 +1,13 @@
 earlyvo.org, partner.earlyvo.org {
 	encode zstd gzip
 
+	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+
 	handle /assets/* {
 		root * /srv/earlyvo
 		try_files /current{path} /previous{path}
