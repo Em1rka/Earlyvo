@@ -37,6 +37,25 @@ jobs:
           PLAYWRIGHT_PREVIEW: '1'
         run: npm test -- --workers=1
 
+      - name: Start the test API and PostgreSQL
+        run: |
+          docker compose -p earlyvo-ci up -d --build
+          curl --fail --silent --show-error --max-time 5 --retry 10 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/health
+
+      - name: Test the API against PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql://earlyvo:earlyvo-local-only@127.0.0.1:55432/earlyvo
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r backend/requirements-test.txt
+          cd backend
+          ../.venv/bin/python -m pytest -q
+
+      - name: Test the customer and partner flows with the API
+        env:
+          PLAYWRIGHT_API: '1'
+        run: npm test -- --workers=1
+
       - name: Test the deployment script
         run: python3 -m unittest discover -s tests -p test_deploy.py
 
@@ -46,6 +65,10 @@ jobs:
           name: earlyvo-dist
           path: dist/
           if-no-files-found: error
+
+      - name: Stop the test services
+        if: always()
+        run: docker compose -p earlyvo-ci down
 
   deploy:
     name: Deploy to earlyvo.org

@@ -16,6 +16,7 @@ export const venues = [
 export type Venue = (typeof venues)[number];
 export type Booking = {
   id: string;
+  accountId?: string;
   accountEmail?: string;
   venueId: string;
   date: string;

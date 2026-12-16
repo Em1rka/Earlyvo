@@ -1,0 +1,34 @@
+import type { PartnerDemo, Slot, VenueProfile, MenuItem } from './partner/demo';
+
+export type Workspace = Omit<PartnerDemo, 'bookings'> & { revision: number };
+export type PublishedVenue = Omit<VenueProfile, 'phone'> & {
+  id: string;
+  menu: Omit<MenuItem, 'available'>[];
+  slots: Slot[];
+};
+
+const workspacePath = '/api/v1/partners/venue';
+
+export async function readWorkspace(): Promise<Workspace | null> {
+  const response = await fetch(workspacePath, { cache: 'no-store' });
+  if (!response.ok) throw new Error('Не удалось загрузить заведение.');
+  return response.json();
+}
+
+export async function saveWorkspace(workspace: Workspace): Promise<Workspace> {
+  const response = await fetch(workspacePath, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Earlyvo-Request': '1' },
+    body: JSON.stringify(workspace),
+  });
+  if (response.status === 409) throw new Error('Данные изменились в другой вкладке. Обновите страницу перед сохранением.');
+  if (response.status === 422) throw new Error('Проверьте заполненные поля, время слота и срок окончания ранней брони.');
+  if (!response.ok) throw new Error('Не удалось сохранить изменения.');
+  return response.json();
+}
+
+export async function readVenues(signal: AbortSignal): Promise<PublishedVenue[]> {
+  const response = await fetch('/api/v1/venues', { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Unable to load venues.');
+  return response.json();
+}

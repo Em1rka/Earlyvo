@@ -67,10 +67,10 @@ export function Bookings({ bookings, selectedId, onUpdate }: { bookings: VenueBo
   </div></>;
 }
 
-export function VenueForm({ profile, onSave, submitLabel = 'Сохранить карточку' }: { profile: VenueProfile; onSave: (next: VenueProfile) => void; submitLabel?: string }) {
+export function VenueForm({ profile, onSave, submitLabel = 'Сохранить карточку' }: { profile: VenueProfile; onSave: (next: VenueProfile) => Promise<boolean>; submitLabel?: string }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const next: VenueProfile = { name: String(fields.get('name')).trim(), address: String(fields.get('address')).trim(), hours: String(fields.get('hours')).trim(), phone: String(fields.get('phone')).trim(), description: String(fields.get('description')).trim() };
@@ -78,8 +78,7 @@ export function VenueForm({ profile, onSave, submitLabel = 'Сохранить �
       setError('Заполните поля и укажите телефон с 7–15 цифрами.');
       return;
     }
-    onSave(next);
-    setMessage('Карточка сохранена.');
+    if (await onSave(next)) setMessage('Карточка сохранена.');
   }
 
   return <form className="partner-panel partner-form" onSubmit={submit} onChange={() => { setError(''); setMessage(''); }}>
@@ -92,7 +91,7 @@ export function VenueForm({ profile, onSave, submitLabel = 'Сохранить �
     </form>;
 }
 
-export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave: (next: VenueProfile) => void }) {
+export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave: (next: VenueProfile) => Promise<boolean> }) {
   return <><div className="partner-page-title"><h1>Заведение</h1><p>Информация для карточки кафе или ресторана.</p></div><div className="partner-columns">
     <VenueForm profile={profile} onSave={onSave} />
     <section className="partner-panel partner-preview"><div className="partner-venue-photo" /><h2>{profile.name}</h2><p><MapPin size={17} aria-hidden="true" />{profile.address}</p><p><Clock3 size={17} aria-hidden="true" />{profile.hours}</p><p>{profile.description}</p></section>
@@ -101,20 +100,20 @@ export function VenueEditor({ profile, onSave }: { profile: VenueProfile; onSave
 
 const newMenuItem: MenuItem = { id: '', name: '', category: '', price: 0, available: true };
 
-export function Menu({ items, onSave, onAvailability }: { items: MenuItem[]; onSave: (item: MenuItem) => void; onAvailability: (id: string) => void }) {
+export function Menu({ items, onSave, onAvailability }: { items: MenuItem[]; onSave: (item: MenuItem) => Promise<boolean>; onAvailability: (id: string) => Promise<boolean> }) {
   const [editing, setEditing] = useState<MenuItem>();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { document.getElementById('partner-menu-editor')?.focus(); }, [editing?.id]);
-  function edit(item: MenuItem) { setEditing(item); setMessage(''); setError(''); }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function edit(item: MenuItem) { setEditing({ ...item }); setMessage(''); setError(''); }
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const name = String(fields.get('name')).trim();
     const category = String(fields.get('category')).trim();
     if (!name || !category || !editing) { setError('Укажите название и категорию.'); return; }
-    onSave({ ...editing, id: editing.id || `m-${crypto.getRandomValues(new Uint32Array(1))[0]}`, name, category, price: Number(fields.get('price')) });
-    setEditing(undefined);
+    if (!await onSave({ ...editing, id: editing.id || crypto.randomUUID(), name, category, price: Number(fields.get('price')) })) return;
+    setEditing((current) => current === editing ? undefined : current);
     setMessage('Позиция сохранена.');
   }
 
@@ -123,7 +122,7 @@ export function Menu({ items, onSave, onAvailability }: { items: MenuItem[]; onS
       <div className="partner-section-title"><h2>Позиции меню</h2><button type="button" className="button primary" onClick={() => edit(newMenuItem)}><Plus size={18} aria-hidden="true" />Добавить</button></div>
       <span className="partner-muted" role="status">{message}</span>
       {[...new Set(items.map((item) => item.category))].map((category) => <section className="partner-menu-group" key={category}><h3>{category}</h3><div className="partner-list">{items.filter((item) => item.category === category).map((item) => <div className="partner-row" key={item.id}>
-        <span className="partner-row-main"><strong>{item.name}</strong><small>{item.available ? 'В меню' : 'Скрыта'}</small></span><span>{som.format(item.price)}</span><div className="partner-actions"><button type="button" className="button secondary" aria-label={`Изменить: ${item.name}`} onClick={() => edit(item)}>Изменить</button><button type="button" className="button secondary" aria-label={`${item.available ? 'Скрыть' : 'Показать'}: ${item.name}`} onClick={() => { if (editing?.id === item.id) setEditing({ ...editing, available: !item.available }); onAvailability(item.id); }}>{item.available ? 'Скрыть' : 'Показать'}</button></div>
+        <span className="partner-row-main"><strong>{item.name}</strong><small>{item.available ? 'В меню' : 'Скрыта'}</small></span><span>{som.format(item.price)}</span><div className="partner-actions"><button type="button" className="button secondary" aria-label={`Изменить: ${item.name}`} onClick={() => edit(item)}>Изменить</button><button type="button" className="button secondary" aria-label={`${item.available ? 'Скрыть' : 'Показать'}: ${item.name}`} onClick={async () => { if (await onAvailability(item.id)) setEditing((current) => current?.id === item.id ? { ...current, available: !item.available } : current); }}>{item.available ? 'Скрыть' : 'Показать'}</button></div>
       </div>)}</div></section>)}
     </section>
     {editing && <form key={editing.id} className="partner-panel partner-form" onSubmit={submit} onChange={() => setError('')}>
@@ -138,28 +137,28 @@ export function Menu({ items, onSave, onAvailability }: { items: MenuItem[]; onS
   </div></>;
 }
 
-export function Slots({ data, onSave }: { data: PartnerDemo; onSave: (slot: Slot) => void }) {
+export function Slots({ data, onSave }: { data: PartnerDemo; onSave: (slot: Slot) => Promise<boolean> }) {
   const [editing, setEditing] = useState<Slot>();
   const [date, setDate] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { document.getElementById('partner-slot-editor')?.focus(); }, [editing?.id]);
   const rows = data.slots.filter((slot) => !date || slot.date === date).sort((left, right) => `${right.date} ${right.time}`.localeCompare(`${left.date} ${left.time}`));
-  function edit(slot: Slot) { setEditing(slot); setError(''); setMessage(''); }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function edit(slot: Slot) { setEditing({ ...slot }); setError(''); setMessage(''); }
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing) return;
     const fields = new FormData(event.currentTarget);
     const next: Slot = {
-      ...editing, id: editing.id || `s-${crypto.getRandomValues(new Uint32Array(1))[0]}`, date: String(fields.get('date') ?? editing.date), time: String(fields.get('time') ?? editing.time),
+      ...editing, id: editing.id || crypto.randomUUID(), date: String(fields.get('date') ?? editing.date), time: String(fields.get('time') ?? editing.time),
       duration: Number(fields.get('duration') ?? editing.duration), tables: Number(fields.get('tables')), minGuests: Number(fields.get('minGuests')), maxGuests: Number(fields.get('maxGuests')),
       deadlineHours: Number(fields.get('deadlineHours')), discount: Number(fields.get('discount')), terms: String(fields.get('terms')).trim(), published: fields.has('published'),
     };
     const problem = slotProblem(next, data);
     if (problem) { setError(problem); return; }
-    onSave(next);
+    if (!await onSave(next)) return;
     setDate('');
-    setEditing(undefined);
+    setEditing((current) => current === editing ? undefined : current);
     setMessage('Слот сохранён.');
   }
 
@@ -172,7 +171,7 @@ export function Slots({ data, onSave }: { data: PartnerDemo; onSave: (slot: Slot
       <div className="partner-list">{rows.map((slot) => <div className="partner-row" key={slot.id}>
         <span className="partner-row-main"><strong>{dateLabel(slot.date)}, {slot.time}</strong><small>{reservedTables(slot.id, data.bookings)} из {slot.tables} столов · скидка {slot.discount}%</small></span>
         <span className={`partner-status ${slotStatus(slot) === 'Приём открыт' ? 'confirmed' : ''}`}>{slotStatus(slot)}</span>
-        <div className="partner-actions"><button type="button" className="button secondary" aria-label={`Изменить слот: ${dateLabel(slot.date)}, ${slot.time}`} onClick={() => edit(slot)}>Изменить</button>{slot.published && <button type="button" className="button secondary" aria-label={`Закрыть слот: ${dateLabel(slot.date)}, ${slot.time}`} onClick={() => { if (editing?.id === slot.id) setEditing(undefined); onSave({ ...slot, published: false }); setMessage('Слот закрыт. Существующие брони действуют.'); }}>Закрыть</button>}</div>
+        <div className="partner-actions"><button type="button" className="button secondary" aria-label={`Изменить слот: ${dateLabel(slot.date)}, ${slot.time}`} onClick={() => edit(slot)}>Изменить</button>{slot.published && <button type="button" className="button secondary" aria-label={`Закрыть слот: ${dateLabel(slot.date)}, ${slot.time}`} onClick={async () => { if (!await onSave({ ...slot, published: false })) return; setEditing((current) => current?.id === slot.id ? undefined : current); setMessage('Слот закрыт. Существующие брони действуют.'); }}>Закрыть</button>}</div>
       </div>)}</div>
       {!rows.length && <p className="partner-muted partner-empty" role="status">На эту дату слотов нет.</p>}
     </section>

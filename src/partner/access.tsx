@@ -2,9 +2,10 @@ import { ArrowRight } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import logo from '../../design/лого и слоган.png';
 import { demoVerifier, type DemoAccount } from '../demo-session';
+import { partnerApi, usesPartnerApi, type AuthIdentity } from '../auth-api';
 import type { PartnerDemo } from './demo';
 
-export type PartnerAccount = Pick<DemoAccount, 'email' | 'name' | 'salt' | 'verifier'> & { workspace?: PartnerDemo };
+export type PartnerAccount = (AuthIdentity | Pick<DemoAccount, 'email' | 'name' | 'salt' | 'verifier'>) & { workspace?: PartnerDemo };
 
 export function AccessLayout({ children }: { children: ReactNode }) {
   return <main id="partner-content" tabIndex={-1} className="partner partner-entry">
@@ -27,21 +28,26 @@ export function PartnerAccess({ registering, accounts, onAccess }: { registering
     const email = String(fields.get('email')).trim().toLowerCase();
     const name = String(fields.get('name') ?? '').trim();
     const password = String(fields.get('password'));
-    const existing = accounts.find((account) => account.email === email);
+    const existing = accounts.find((account) => account.email === email && 'verifier' in account);
     const invalid = 'Проверьте почту и пароль. Если аккаунта ещё нет, зарегистрируйтесь.';
     setError('');
     if (registering && !name) { setError('Укажите ваше имя.'); return; }
-    if (registering && existing) { setError('На эту почту уже создан аккаунт. Войдите, чтобы продолжить.'); return; }
-    if (!registering && !existing) { setError(invalid); return; }
+    if (!usesPartnerApi && registering && existing) { setError('На эту почту уже создан аккаунт. Войдите, чтобы продолжить.'); return; }
+    if (!usesPartnerApi && !registering && !existing) { setError(invalid); return; }
 
     setPending(true);
     try {
-      const salt = existing?.salt ?? Array.from(crypto.getRandomValues(new Uint8Array(16)));
-      const verifier = await demoVerifier(password, salt);
-      if (existing && existing.verifier !== verifier) { setError(invalid); return; }
-      onAccess(existing ?? { email, name, salt, verifier });
-    } catch {
-      setError('Откройте кабинет по HTTPS или на localhost, чтобы войти или зарегистрироваться.');
+      if (usesPartnerApi) {
+        onAccess(await partnerApi.authenticate(registering, { email, name, password }));
+      } else {
+        const demoAccount = existing && 'verifier' in existing ? existing : undefined;
+        const salt = demoAccount?.salt ?? Array.from(crypto.getRandomValues(new Uint8Array(16)));
+        const verifier = await demoVerifier(password, salt);
+        if (demoAccount && demoAccount.verifier !== verifier) { setError(invalid); return; }
+        onAccess(demoAccount ?? { email, name, salt, verifier });
+      }
+    } catch (failure) {
+      setError(usesPartnerApi && failure instanceof Error ? failure.message : 'Откройте кабинет по HTTPS или на localhost, чтобы войти или зарегистрироваться.');
     } finally {
       setPending(false);
     }
@@ -60,6 +66,6 @@ export function PartnerAccess({ registering, accounts, onAccess }: { registering
       <button type="submit" className="button primary" disabled={pending}>{pending ? 'Подождите…' : registering ? 'Создать аккаунт' : 'Войти'} <ArrowRight size={18} aria-hidden="true" /></button>
     </form>
     <p>{registering ? 'Уже есть аккаунт?' : 'Впервые в Earlyvo?'} <a className="partner-inline-link" href={registering ? '#/login' : '#/register'}>{registering ? 'Войти' : 'Зарегистрироваться'}</a></p>
-    <p className="partner-muted">Предпросмотр фронтенда. Используйте тестовую почту и пароль. Доступ действует в текущей вкладке.</p>
+    {!usesPartnerApi && <p className="partner-muted">Предпросмотр фронтенда. Используйте тестовую почту и пароль. Доступ действует в текущей вкладке.</p>}
   </AccessLayout>;
 }

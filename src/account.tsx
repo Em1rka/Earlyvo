@@ -1,10 +1,13 @@
 import { ArrowRight, CalendarDays, CircleUserRound, CreditCard, LogOut } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { demoVerifier, isValidPhone, type DemoAccount, type ProfileDetails } from './demo-session';
+import { guestApi, usesGuestApi, type AuthIdentity } from './auth-api';
+
+export type GuestAccount = (DemoAccount | AuthIdentity) & Pick<DemoAccount, 'lastName' | 'phone'>;
 
 export function AccountForm({ accounts, onSignIn, initialMode, context }: {
-  accounts: DemoAccount[];
-  onSignIn: (account: DemoAccount) => void;
+  accounts: GuestAccount[];
+  onSignIn: (account: GuestAccount) => void;
   initialMode: 'login' | 'register';
   context?: string;
 }) {
@@ -20,17 +23,17 @@ export function AccountForm({ accounts, onSignIn, initialMode, context }: {
     const email = String(data.get('email')).trim().toLowerCase();
     const password = String(data.get('password'));
     const name = String(data.get('name') ?? '').trim();
-    const existing = accounts.find((account) => account.email === email);
+    const existing = accounts.find((account): account is DemoAccount => account.email === email && 'verifier' in account);
 
     if (registering && !name) {
       setError('Enter your name.');
       return;
     }
-    if (registering && existing) {
+    if (!usesGuestApi && registering && existing) {
       setError('That email already has a demo account in this tab. Sign in to continue.');
       return;
     }
-    if (!registering && !existing) {
+    if (!usesGuestApi && !registering && !existing) {
       setError('The email or password is incorrect for this demo tab.');
       return;
     }
@@ -38,6 +41,10 @@ export function AccountForm({ accounts, onSignIn, initialMode, context }: {
     setPending(true);
     setError('');
     try {
+      if (usesGuestApi) {
+        onSignIn(await guestApi.authenticate(registering, { email, name, password }));
+        return;
+      }
       const salt = existing?.salt ?? Array.from(crypto.getRandomValues(new Uint8Array(16)));
       const verifier = await demoVerifier(password, salt);
       if (existing && existing.verifier !== verifier) {
@@ -45,8 +52,8 @@ export function AccountForm({ accounts, onSignIn, initialMode, context }: {
         return;
       }
       onSignIn(existing ?? { email, name, salt, verifier });
-    } catch {
-      setError('Demo sign-in needs a secure browser page. Open Earlyvo on localhost or over HTTPS.');
+    } catch (failure) {
+      setError(usesGuestApi && failure instanceof Error ? failure.message : 'Demo sign-in needs a secure browser page. Open Earlyvo on localhost or over HTTPS.');
     } finally {
       setPending(false);
     }
@@ -57,7 +64,7 @@ export function AccountForm({ accounts, onSignIn, initialMode, context }: {
       <span className="account-icon"><CircleUserRound size={28} /></span>
       <h1>{registering ? 'Create an account' : 'Sign in'}</h1>
       {context && <p className="account-context">{context}</p>}
-      <p className="terms">Demo account for this browser tab. Use a test email and password.</p>
+      {!usesGuestApi && <p className="terms">Demo account for this browser tab. Use a test email and password.</p>}
       <form className="account-form" onSubmit={submit} onChange={() => setError('')}>
         <fieldset disabled={pending}>
           {registering && <label className="field">Your name<input name="name" autoComplete="name" maxLength={80} required /></label>}
@@ -72,9 +79,11 @@ export function AccountForm({ accounts, onSignIn, initialMode, context }: {
   );
 }
 
-function ProfileEditor({ account, onSave, onSignOut }: { account: DemoAccount; onSave: (details: ProfileDetails) => void; onSignOut: () => void }) {
+function ProfileEditor({ account, onSave, onSignOut }: { account: GuestAccount; onSave: (details: ProfileDetails) => void; onSignOut: () => void | Promise<void> }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [signOutError, setSignOutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const [first, ...rest] = account.name.split(/\s+/);
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -89,6 +98,14 @@ function ProfileEditor({ account, onSave, onSignOut }: { account: DemoAccount; o
     }
     onSave({ name, lastName, phone });
     setMessage('Profile saved.');
+  }
+
+  async function signOut() {
+    setSignOutError('');
+    setSigningOut(true);
+    try { await onSignOut(); }
+    catch (error) { setSignOutError(error instanceof Error ? error.message : 'Sign-out failed. Please try again.'); }
+    finally { setSigningOut(false); }
   }
 
   return (
@@ -115,15 +132,16 @@ function ProfileEditor({ account, onSave, onSignOut }: { account: DemoAccount; o
           </section>
           <div className="profile-actions">
             <a className="button secondary" href="#/bookings"><CalendarDays size={18} aria-hidden="true" />My bookings</a>
-            <button type="button" className="button secondary" onClick={onSignOut}><LogOut size={18} aria-hidden="true" />Sign out</button>
+            <button type="button" className="button secondary" onClick={signOut} disabled={signingOut}><LogOut size={18} aria-hidden="true" />Sign out</button>
           </div>
+          {signOutError && <p className="error" role="alert">{signOutError}</p>}
         </div>
       </div>
     </section>
   );
 }
 
-export function Profile({ account, onSave, onSignOut }: { account: DemoAccount | undefined; onSave: (details: ProfileDetails) => void; onSignOut: () => void }) {
+export function Profile({ account, onSave, onSignOut }: { account: GuestAccount | undefined; onSave: (details: ProfileDetails) => void; onSignOut: () => void | Promise<void> }) {
   if (account) return <ProfileEditor key={account.email} account={account} onSave={onSave} onSignOut={onSignOut} />;
 
   return (

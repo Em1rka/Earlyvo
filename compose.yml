@@ -1,0 +1,32 @@
+name: earlyvo-local
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: earlyvo
+      POSTGRES_USER: earlyvo
+      POSTGRES_PASSWORD: earlyvo-local-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U earlyvo -d earlyvo"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${EARLYVO_DB_PORT:-55432}:5432"
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://earlyvo:earlyvo-local-only@db:5432/earlyvo
+      EARLYVO_SECURE_COOKIES: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "python -m earlyvo_api.migrate && exec uvicorn earlyvo_api.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:${EARLYVO_API_PORT:-8000}:8000"
+
+volumes:
+  postgres:

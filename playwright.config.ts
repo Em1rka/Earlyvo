@@ -1,8 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const serverScript = process.env.PLAYWRIGHT_PREVIEW === '1' ? 'preview' : 'dev';
+const apiMode = process.env.PLAYWRIGHT_API === '1' || process.env.PLAYWRIGHT_PARTNER_API === '1';
+const serverScript = apiMode ? 'dev:api' : process.env.PLAYWRIGHT_PREVIEW === '1' ? 'preview' : 'dev';
+const apiTests = ['**/partner-api.spec.ts', '**/guest-api.spec.ts', '**/catalog-api.spec.ts'];
 
 export default defineConfig({
+  testMatch: apiMode ? apiTests : undefined,
+  testIgnore: apiMode ? undefined : apiTests,
   use: { baseURL: 'http://127.0.0.1:4173' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },

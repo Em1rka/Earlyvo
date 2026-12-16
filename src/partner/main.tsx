@@ -1,17 +1,20 @@
 import { CalendarDays, Clock3, LayoutGrid, LogOut, Store, Utensils } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import logo from '../../design/лого и слоган.png';
 import { readSession, writeSession } from '../demo-session';
 import '../styles.css';
 import { AccessLayout, PartnerAccess, type PartnerAccount } from './access';
+import { partnerApi, usesPartnerApi } from '../auth-api';
+import { readWorkspace, saveWorkspace, type Workspace } from '../catalog-api';
 import { allowedStatuses, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueProfile } from './demo';
 import { Bookings, Menu, Overview, Slots, VenueEditor, VenueForm } from './views';
 import './partner.css';
 
-const sessionKey = 'earlyvo-partner-session';
+const sessionKey = usesPartnerApi ? 'earlyvo-partner-workspaces' : 'earlyvo-partner-session';
 type PartnerSession = { accounts: PartnerAccount[]; activeEmail: string };
 const emptyVenue: VenueProfile = { name: '', address: '', hours: '', phone: '', description: '' };
+const identity = (account: PartnerAccount) => 'id' in account ? account.id : account.email;
 const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
   { id: 'bookings', label: 'Брони', icon: CalendarDays },
@@ -22,12 +25,27 @@ const navigation = [
 
 function App() {
   const [route, setRoute] = useState(location.hash);
-  const [session, setSession] = useState(() => readSession<PartnerSession>(sessionKey, { accounts: [], activeEmail: '' }));
+  const [session, setSession] = useState(() => {
+    const stored = readSession<PartnerSession>(sessionKey, { accounts: [], activeEmail: '' });
+    return usesPartnerApi ? { ...stored, activeEmail: '' } : stored;
+  });
+  const [checking, setChecking] = useState(usesPartnerApi);
+  const [checkError, setCheckError] = useState('');
+  const [checkingAttempt, setCheckingAttempt] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const [, page, selectedId] = route.split('/');
   const targetPage = navigation.find((item) => item.id === page)?.id;
   const current = targetPage ?? 'overview';
-  const account = session.accounts.find((item) => item.email === session.activeEmail);
-  const data = account?.workspace;
+  const account = session.accounts.find((item) => identity(item) === session.activeEmail);
+  const accountId = account ? identity(account) : '';
+  const [remote, setRemote] = useState<{ owner: string; workspace: Workspace | null }>();
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const saving = useRef(false);
+  const workspace = remote?.owner === accountId ? remote?.workspace : undefined;
+  const data = usesPartnerApi ? (workspace ? { ...workspace, bookings: [] } : undefined) : account?.workspace;
   const ready = Boolean(data);
 
   useEffect(() => {
@@ -35,7 +53,31 @@ function App() {
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
   }, []);
-  useEffect(() => writeSession(sessionKey, session), [session]);
+  useEffect(() => writeSession(sessionKey, usesPartnerApi ? { ...session, activeEmail: '' } : session), [session]);
+  useEffect(() => {
+    if (!usesPartnerApi || !accountId) return;
+    let active = true;
+    readWorkspace().then((next) => {
+      if (active) setRemote({ owner: accountId, workspace: next });
+    }).catch(() => {
+      if (active) setLoadError('Не удалось загрузить заведение.');
+    });
+    return () => { active = false; };
+  }, [accountId, loadAttempt]);
+  useEffect(() => {
+    if (!usesPartnerApi) return;
+    let active = true;
+    partnerApi.me().then((account) => {
+      if (!active) return;
+      if (account) remember(account);
+      setChecking(false);
+    }).catch((error: Error) => {
+      if (!active) return;
+      setCheckError(error.message);
+      setChecking(false);
+    });
+    return () => { active = false; };
+  }, [checkingAttempt]);
   useEffect(() => {
     const details = ready && selectedId && current === 'bookings' && matchMedia('(max-width: 900px)').matches;
     const target = document.getElementById(details ? 'partner-booking-detail' : 'partner-content');
@@ -44,28 +86,78 @@ function App() {
     else window.scrollTo(0, 0);
   }, [current, selectedId, page, account?.email, ready]);
 
-  function access(next: PartnerAccount) {
-    if (location.hash !== route) return;
+  function remember(next: PartnerAccount) {
+    const key = identity(next);
     setSession((previous) => ({
-      accounts: previous.accounts.some((item) => item.email === next.email) ? previous.accounts : [...previous.accounts, next],
-      activeEmail: next.email,
+      accounts: previous.accounts.some((item) => identity(item) === key)
+        ? previous.accounts.map((item) => identity(item) === key ? { ...item, ...next } : item)
+        : [...previous.accounts, next],
+      activeEmail: key,
     }));
-    if (!next.workspace) location.hash = '/setup';
+  }
+
+  function access(next: PartnerAccount) {
+    if (!usesPartnerApi && location.hash !== route) return;
+    const workspace = session.accounts.find((item) => identity(item) === identity(next))?.workspace ?? next.workspace;
+    remember(next);
+    if (usesPartnerApi) return;
+    if (!workspace) location.hash = '/setup';
     else if (!targetPage) location.hash = '/overview';
   }
 
-  function signOut() {
+  async function signOut() {
+    if (signingOut || saving.current) return;
+    setSignOutError('');
+    if (usesPartnerApi) {
+      setSigningOut(true);
+      try {
+        await partnerApi.logout();
+      } catch (error) {
+        setSignOutError(error instanceof Error ? error.message : 'Не удалось выйти из кабинета.');
+        return;
+      } finally {
+        setSigningOut(false);
+      }
+    }
     setSession((previous) => ({ ...previous, activeEmail: '' }));
+    setRemote(undefined);
+    setLoadError('');
+    setSaveError('');
     location.hash = '/login';
   }
 
-  function updateWorkspace(change: (previous: PartnerDemo) => PartnerDemo) {
-    setSession((previous) => ({ ...previous, accounts: previous.accounts.map((item) => item.email === previous.activeEmail && item.workspace ? { ...item, workspace: change(item.workspace) } : item) }));
+  async function persist(next: PartnerDemo, revision: number) {
+    if (saving.current || signingOut) return false;
+    saving.current = true;
+    setSaveError('');
+    try {
+      const { profile, menu, slots } = next;
+      const saved = await saveWorkspace({ profile, menu, slots, revision });
+      setRemote({ owner: accountId, workspace: saved });
+      return true;
+    } catch (error) {
+      setSaveError(error instanceof TypeError ? 'Не удалось связаться с сервером. Попробуйте ещё раз.' : (error as Error).message);
+      return false;
+    } finally {
+      saving.current = false;
+    }
   }
 
-  function createVenue(profile: VenueProfile) {
-    setSession((previous) => ({ ...previous, accounts: previous.accounts.map((item) => item.email === previous.activeEmail && !item.workspace ? { ...item, workspace: { profile, menu: [], slots: [], bookings: [] } } : item) }));
+  async function updateWorkspace(change: (previous: PartnerDemo) => PartnerDemo) {
+    if (usesPartnerApi) return workspace && data ? persist(change(data), workspace.revision) : false;
+    setSession((previous) => ({ ...previous, accounts: previous.accounts.map((item) => identity(item) === previous.activeEmail && item.workspace ? { ...item, workspace: change(item.workspace) } : item) }));
+    return true;
+  }
+
+  async function createVenue(profile: VenueProfile) {
+    const next = { profile, menu: [], slots: [], bookings: [] };
+    if (usesPartnerApi) {
+      if (!await persist(next, 0)) return false;
+    } else {
+      setSession((previous) => ({ ...previous, accounts: previous.accounts.map((item) => identity(item) === previous.activeEmail && !item.workspace ? { ...item, workspace: next } : item) }));
+    }
     location.hash = '/overview';
+    return true;
   }
 
   function updateBooking(id: string, status: BookingStatus, reason: string) {
@@ -73,19 +165,32 @@ function App() {
   }
 
   function saveItem(item: MenuItem) {
-    updateWorkspace((previous) => ({ ...previous, menu: previous.menu.some((entry) => entry.id === item.id) ? previous.menu.map((entry) => entry.id === item.id ? item : entry) : [...previous.menu, item] }));
+    return updateWorkspace((previous) => ({ ...previous, menu: previous.menu.some((entry) => entry.id === item.id) ? previous.menu.map((entry) => entry.id === item.id ? item : entry) : [...previous.menu, item] }));
   }
 
   function saveSlot(slot: Slot) {
-    updateWorkspace((previous) => ({ ...previous, slots: previous.slots.some((entry) => entry.id === slot.id) ? previous.slots.map((entry) => entry.id === slot.id ? slot : entry) : [...previous.slots, slot] }));
+    return updateWorkspace((previous) => ({ ...previous, slots: previous.slots.some((entry) => entry.id === slot.id) ? previous.slots.map((entry) => entry.id === slot.id ? slot : entry) : [...previous.slots, slot] }));
   }
 
+  if (checking || checkError) return <AccessLayout>
+    <h1>Кабинет партнёра</h1>
+    {checking ? <p role="status">Проверяем сессию…</p> : <>
+      <p className="error" role="alert">{checkError}</p>
+      <button type="button" className="button primary" onClick={() => { setCheckError(''); setChecking(true); setCheckingAttempt((value) => value + 1); }}>Повторить</button>
+    </>}
+  </AccessLayout>;
   if (!account) return <PartnerAccess key={page === 'register' ? 'register' : 'login'} registering={page === 'register'} accounts={session.accounts} onAccess={access} />;
+  if (usesPartnerApi && workspace === undefined) return <AccessLayout>
+    <h1>Кабинет партнёра</h1>
+    {loadError ? <><p className="error" role="alert">{loadError}</p><button type="button" className="button primary" onClick={() => { setLoadError(''); setLoadAttempt((value) => value + 1); }}>Повторить</button></> : <p role="status">Загружаем заведение…</p>}
+  </AccessLayout>;
   if (!data) return <AccessLayout>
     <h1>Добавьте заведение</h1>
     <p>Заполните карточку кафе или ресторана, чтобы открыть кабинет и настроить ранние брони.</p>
     <div className="partner-onboarding"><VenueForm profile={emptyVenue} onSave={createVenue} submitLabel="Сохранить и открыть кабинет" /></div>
-    <button type="button" className="button secondary partner-exit" onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button>
+    {saveError && <p className="error" role="alert">{saveError}</p>}
+    <button type="button" className="button secondary partner-exit" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button>
+    {signOutError && <p className="error" role="alert">{signOutError}</p>}
   </AccessLayout>;
 
   return <div className="partner partner-shell">
@@ -93,10 +198,12 @@ function App() {
       <div className="partner-brand"><a className="wordmark" href="#/overview" aria-label="Earlyvo — обзор"><img src={logo} alt="Earlyvo" /></a><span>Кабинет заведения</span></div>
       <div className="partner-venue"><span className="partner-venue-icon"><Store size={19} aria-hidden="true" /></span><div><strong>{data.profile.name}</strong><small>Бишкек</small></div></div>
       <nav aria-label="Разделы кабинета">{navigation.map(({ id, label, icon: Icon }) => <a key={id} href={`#/${id}`} aria-current={current === id ? 'page' : undefined}><Icon size={20} aria-hidden="true" />{label}</a>)}</nav>
-      <div className="partner-sidebar-bottom"><button type="button" onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button></div>
+      <div className="partner-sidebar-bottom"><button type="button" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button></div>
     </aside>
     <main id="partner-content" className="partner-content" tabIndex={-1}>
       <div className="partner-context"><span>{data.profile.name}</span><span>{account.name}</span></div>
+      {signOutError && <p className="error" role="alert">{signOutError}</p>}
+      {saveError && <p className="error" role="alert">{saveError}</p>}
       {current === 'overview' && <Overview data={data} />}
       {current === 'bookings' && <Bookings bookings={data.bookings} selectedId={selectedId} onUpdate={updateBooking} />}
       {current === 'slots' && <Slots data={data} onSave={saveSlot} />}
