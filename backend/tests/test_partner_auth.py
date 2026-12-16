@@ -219,10 +219,88 @@ def test_workspace_is_private_and_catalog_filters_offers(database):
         public, = visitor.get(public_path).json()
         assert set(public) == {'id', 'name', 'address', 'hours', 'description', 'menu', 'slots'}
         assert public['menu'] == [{'id': 'coffee', 'name': 'Coffee', 'category': 'Drinks', 'price': 180}]
-        assert public['slots'] == [offer]
+        assert public['slots'] == [{**offer, 'remaining': offer['tables']}]
         assert register(visitor, 'another@example.com').status_code == 201
         assert visitor.get(path).json() is None
         assert visitor.put(path, headers=HEADERS, json=saved.json()).status_code == 409
         assert partner.get(path).json() == saved.json()
         assert partner.put(path, headers=HEADERS, json={**saved.json(), 'slots': [{**offer, 'published': False}]}).status_code == 200
         assert visitor.get(public_path).json()[0]['slots'] == []
+
+
+def test_booking_capacity_retries_ownership_and_cancellation(database):
+    guest_path = '/api/v1/guests/bookings'
+    partner_path = '/api/v1/partners/bookings'
+    venue_path = '/api/v1/partners/venue'
+    public_path = '/api/v1/venues'
+    offer = {'date': (datetime.now(BISHKEK).date() + timedelta(days=2)).isoformat(), 'time': '17:00',
+             'duration': 90, 'discount': 25, 'terms': 'Food menu only'}
+    slot = {**offer, 'id': 'last-table', 'minGuests': 1, 'maxGuests': 6, 'tables': 1,
+            'deadlineHours': 12, 'published': True}
+    workspace = {
+        'profile': {'name': 'Bishkek Café', 'address': 'Chuy Avenue', 'hours': '09:00–21:00',
+                    'phone': '+996 555 123 456', 'description': 'Coffee and lunch'},
+        'menu': [], 'slots': [slot], 'revision': 0,
+    }
+    with (
+        TestClient(create_app(database, secure_cookies=False)) as owner,
+        TestClient(create_app(database, secure_cookies=False)) as other,
+        TestClient(create_app(database, secure_cookies=False)) as first,
+        TestClient(create_app(database, secure_cookies=False)) as second,
+    ):
+        assert register(owner).status_code == 201
+        assert register(other, 'other@example.com').status_code == 201
+        saved = owner.put(venue_path, headers=HEADERS, json=workspace).json()
+        venue, = owner.get(public_path).json()
+        for index, guest in enumerate((first, second)):
+            assert guest.post('/api/v1/guests/auth/register', headers=HEADERS, json={
+                'email': f'guest{index}@example.com', 'password': PASSWORD, 'name': f'Guest {index}',
+            }).status_code == 201
+        request = {'venueId': venue['id'], 'slotId': slot['id'], 'requestId': str(uuid4()),
+                   'name': 'Guest', 'phone': '+996 700 222 333', 'guests': 2, 'offer': offer}
+        assert first.post(guest_path, json=request).status_code == 403
+        assert owner.post(guest_path, headers=HEADERS, json=request).status_code == 401
+        assert first.get(partner_path).status_code == 401
+        assert first.post(guest_path, headers=HEADERS, json={**request, 'offer': {**offer, 'discount': 20}}).json() == {'detail': 'slot_changed'}
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda client: client.post(guest_path, headers=HEADERS, json=request), (first, second)))
+        assert sorted(result.status_code for result in results) == [201, 409]
+        winner, loser, confirmation = (first, second, results[0]) if results[0].status_code == 201 else (second, first, results[1])
+        assert next(result for result in results if result.status_code == 409).json() == {'detail': 'slot_full'}
+        booking_id = confirmation.json()['id']
+        assert winner.post(guest_path, headers=HEADERS, json=request).json() == confirmation.json()
+        assert winner.post(guest_path, headers=HEADERS, json={**request, 'guests': 3}).json() == {'detail': 'booking_request_conflict'}
+        assert winner.post(guest_path, headers=HEADERS, json={**request, 'requestId': str(uuid4())}).json() == {'detail': 'already_booked'}
+        assert loser.get(guest_path).json() == []
+        assert other.get(partner_path).json() == []
+        owned, = owner.get(partner_path).json()
+        assert owned['id'] == booking_id and owned['phone'] == request['phone'] and owned['party'] == 2
+        assert 'phone' not in confirmation.json()
+        assert owner.get(public_path).json()[0]['slots'][0]['remaining'] == 0
+        assert owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': [{**slot, 'time': '18:00'}]}).json() == {'detail': 'slot_has_bookings'}
+        assert owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': []}).json() == {'detail': 'slot_has_bookings'}
+        closed = owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': [{**slot, 'published': False}]})
+        assert closed.status_code == 200
+        assert loser.post(guest_path, headers=HEADERS, json=request).json() == {'detail': 'slot_closed'}
+        assert winner.post(guest_path, headers=HEADERS, json=request).json() == confirmation.json()
+        assert owner.put(venue_path, headers=HEADERS, json={**closed.json(), 'slots': [slot]}).status_code == 200
+        assert loser.post(f'{guest_path}/{booking_id}/cancel', headers=HEADERS).status_code == 404
+        assert other.patch(f'{partner_path}/{booking_id}', headers=HEADERS, json={'status': 'arrived'}).status_code == 404
+        assert owner.patch(f'{partner_path}/{booking_id}', headers=HEADERS, json={'status': 'arrived'}).status_code == 409
+        partner_cancel = owner.patch(f'{partner_path}/{booking_id}', headers=HEADERS, json={'status': 'cancelled', 'reason': 'Schedule change'})
+        assert partner_cancel.status_code == 200
+        cancelled, = winner.get(guest_path).json()
+        assert cancelled['status'] == 'cancelled' and cancelled['cancellationReason'] == 'Schedule change'
+        assert winner.post(guest_path, headers=HEADERS, json=request).json()['status'] == 'cancelled'
+        assert owner.get(public_path).json()[0]['slots'][0]['remaining'] == 1
+        replacement = loser.post(guest_path, headers=HEADERS, json=request)
+        assert replacement.status_code == 201
+        replaced_id = replacement.json()['id']
+        assert loser.post(f'{guest_path}/{replaced_id}/cancel', headers=HEADERS).json()['status'] == 'cancelled'
+        assert owner.get(public_path).json()[0]['slots'][0]['remaining'] == 1
+
+        current = owner.get(venue_path).json()
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            removing = workers.submit(owner.put, venue_path, headers=HEADERS, json={**current, 'slots': []})
+            booking = workers.submit(loser.post, guest_path, headers=HEADERS, json={**request, 'requestId': str(uuid4())})
+            assert (removing.result().status_code, booking.result().status_code) in {(200, 404), (409, 201)}

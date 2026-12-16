@@ -28,9 +28,13 @@ export function Overview({ data }: { data: PartnerDemo }) {
   </>;
 }
 
-function BookingDetails({ booking, onUpdate }: { booking: VenueBooking; onUpdate: (id: string, status: BookingStatus, reason: string) => void }) {
+type UpdateBooking = (id: string, status: BookingStatus, reason: string) => Promise<void>;
+
+function BookingDetails({ booking, onUpdate }: { booking: VenueBooking; onUpdate: UpdateBooking }) {
   const [action, setAction] = useState<BookingStatus>();
   const [reason, setReason] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
   const actions = allowedStatuses(booking);
   return <section className="partner-panel partner-details" aria-labelledby="partner-booking-detail">
     <div className="partner-section-title"><h2 id="partner-booking-detail" tabIndex={-1}>Бронь {booking.id}</h2><Status status={booking.status} /></div>
@@ -38,24 +42,33 @@ function BookingDetails({ booking, onUpdate }: { booking: VenueBooking; onUpdate
     <dl className="partner-facts"><div><dt>Визит</dt><dd>{dateLabel(booking.date)}, {booking.time}</dd></div><div><dt>Размер компании</dt><dd>{booking.party} чел.</dd></div><div><dt>Телефон гостя</dt><dd><a href={`tel:${booking.phone.replace(/[^+0-9]/g, '')}`}><Phone size={15} aria-hidden="true" />{booking.phone}</a></dd></div><div><dt>Скидка</dt><dd>{booking.discount}%</dd></div></dl>
     <p className="partner-muted">{booking.terms}</p>
     {booking.cancellationReason && <p className="partner-message">Причина отмены: {booking.cancellationReason}</p>}
-    {action && actions.includes(action) ? <form className="partner-form" onSubmit={(event) => {
+    {error && <p className="error" role="alert">{error}</p>}
+    {action && actions.includes(action) ? <form className="partner-form" onSubmit={async (event) => {
       event.preventDefault();
-      if (action === 'cancelled' && !reason.trim()) return;
-      onUpdate(booking.id, action, reason.trim());
-      setAction(undefined);
+      if (pending || (action === 'cancelled' && !reason.trim())) return;
+      setPending(true);
+      setError('');
+      try {
+        await onUpdate(booking.id, action, reason.trim());
+        setAction(undefined);
+      } catch (failure) {
+        setError((failure as Error).message);
+      } finally {
+        setPending(false);
+      }
     }}>
       {action === 'cancelled' ? <><p className="partner-muted">Свяжитесь с гостем перед отменой.</p><label className="field">Причина отмены<textarea name="reason" maxLength={240} value={reason} onChange={(event) => setReason(event.target.value)} required /></label></> : <p>Подтвердить статус «{statusLabel[action]}»?</p>}
-      <div className="partner-actions"><button type="submit" disabled={action === 'cancelled' && !reason.trim()} className={`button ${action === 'cancelled' ? 'cancel' : 'primary'}`}>{action === 'cancelled' ? 'Подтвердить отмену' : 'Подтвердить статус'}</button><button className="button secondary" type="button" onClick={() => setAction(undefined)}>Назад</button></div>
+      <div className="partner-actions"><button type="submit" disabled={pending || (action === 'cancelled' && !reason.trim())} className={`button ${action === 'cancelled' ? 'cancel' : 'primary'}`}>{action === 'cancelled' ? 'Подтвердить отмену' : 'Подтвердить статус'}</button><button className="button secondary" type="button" disabled={pending} onClick={() => { setAction(undefined); setError(''); }}>Назад</button></div>
     </form> : <div className="partner-actions">{actions.map((status) => <button className={`button ${status === 'cancelled' ? 'cancel' : 'secondary'}`} type="button" key={status} onClick={() => setAction(status)}>{status === 'cancelled' ? 'Отменить бронь' : `Отметить: ${statusLabel[status].toLowerCase()}`}</button>)}</div>}
   </section>;
 }
 
-export function Bookings({ bookings, selectedId, onUpdate }: { bookings: VenueBooking[]; selectedId?: string; onUpdate: (id: string, status: BookingStatus, reason: string) => void }) {
+export function Bookings({ bookings, selectedId, onUpdate, onRefresh }: { bookings: VenueBooking[]; selectedId?: string; onUpdate: UpdateBooking; onRefresh?: () => void }) {
   const selected = bookings.find((booking) => booking.id === selectedId);
   const [date, setDate] = useState(selected?.date ?? '');
   const [status, setStatus] = useState('');
   const rows = bookings.filter((booking) => (!date || booking.date === date) && (!status || booking.status === status)).sort((left, right) => `${left.date} ${left.time}`.localeCompare(`${right.date} ${right.time}`));
-  return <><div className="partner-page-title"><h1>Брони</h1><p>Ищите визиты по дате и обновляйте их статус.</p></div><div className="partner-columns">
+  return <><div className="partner-page-title"><h1>Брони</h1><p>Ищите визиты по дате и обновляйте их статус.</p>{onRefresh && <button type="button" className="button secondary" onClick={onRefresh}>Обновить список</button>}</div><div className="partner-columns">
     <section className="partner-panel" aria-label="Список броней">
       <div className="partner-filters"><label className="field">Дата визита<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label><label className="field">Статус<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Все статусы</option>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
       <div className="partner-list">{rows.map((booking) => <a className="partner-row" aria-current={selectedId === booking.id ? 'true' : undefined} href={`#/bookings/${booking.id}`} key={booking.id}>

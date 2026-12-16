@@ -10,15 +10,16 @@ import cafePhotos from '../design/cafe-photos.jpg';
 import { AccountForm, Profile, type GuestAccount } from './account';
 import { PublishedCatalog } from './catalog';
 import { guestApi, usesGuestApi, type AuthIdentity } from './auth-api';
+import { guestBookingsApi } from './booking-api';
 import { BookingCalendar, BookingFacts } from './booking-calendar';
-import { bookingDates, canCancel, categories, discountTerms, formatDate, slotsFor, venues, type Booking, type Category, type Venue } from './booking';
+import { bookingDates, bookingStatusLabels, bookingVenue, canCancel, categories, discountTerms, formatDate, slotsFor, venues, type Booking, type Category, type Venue } from './booking';
 import { isValidPhone, readSession, writeSession, type ProfileDetails } from './demo-session';
 import './styles.css';
 
 const photos = { juniper: cafeDetails, crumb: cafeCatalog, sierra: homeScreen };
 const categoryIcons = { Coffee, Desserts: Croissant, Brunch: Utensils };
 const popularVenues = venues.slice(0, 6);
-const bookingStorageKey = usesGuestApi ? 'earlyvo-guest-bookings' : 'earlyvo-demo-bookings';
+const bookingStorageKey = 'earlyvo-demo-bookings';
 const introKey = 'earlyvo-intro-seen';
 const accountsKey = usesGuestApi ? 'earlyvo-guest-profiles' : 'earlyvo-demo-accounts';
 const signInKey = 'earlyvo-demo-sign-in';
@@ -186,15 +187,15 @@ function BookingForm({ venue, initialTime, initialDate, account, bookings, onBoo
 }
 
 function Confirmation({ booking }: { booking: Booking }) {
-  const venue = venues.find((item) => item.id === booking.venueId);
+  const venue = bookingVenue(booking);
   return (
     <section className="confirmation">
       <span className="confirmation-icon"><Check size={36} /></span>
-      <h1>{booking.status === 'confirmed' ? 'Booking confirmed!' : 'Booking cancelled'}</h1>
+      <h1>{booking.status === 'confirmed' ? 'Booking confirmed!' : `Booking · ${bookingStatusLabels[booking.status]}`}</h1>
       <p>{venue?.name} · {venue?.address}, Bishkek</p>
       <p className="venue-meta">Booking reference {booking.id}</p>
       <BookingFacts booking={booking} />
-      {booking.status === 'confirmed' && <p className="terms">{discountTerms}</p>}
+      {booking.status === 'confirmed' && <p className="terms">{booking.terms ? `${booking.terms} Pay at the venue.` : discountTerms}</p>}
       <a className="button primary" href={`#/bookings/${booking.id}`}>View my bookings <ArrowRight size={18} /></a>
     </section>
   );
@@ -230,20 +231,25 @@ function SiteFooter({ signedIn }: { signedIn: boolean }) {
 function App() {
   const [route, setRoute] = useState(location.hash);
   const [intro, setIntro] = useState(() => !readSession(introKey, false));
-  const [bookings, setBookings] = useState(() => readSession<Booking[]>(bookingStorageKey, []));
+  const [bookings, setBookings] = useState(() => usesGuestApi ? [] : readSession<Booking[]>(bookingStorageKey, []));
   const [accounts, setAccounts] = useState(() => readSession<GuestAccount[]>(accountsKey, []));
   const [email, setEmail] = useState(() => usesGuestApi ? '' : readSession(signInKey, ''));
   const [guest, setGuest] = useState<AuthIdentity | null>(null);
   const [checking, setChecking] = useState(usesGuestApi);
   const [checkError, setCheckError] = useState('');
   const [checkingAttempt, setCheckingAttempt] = useState(0);
+  const [bookingResult, setBookingResult] = useState<{ scope: string; rows?: Booking[]; error?: string }>();
+  const [bookingAttempt, setBookingAttempt] = useState(0);
   const [, page, id, time, date] = route.split('/');
   const venue = venues.find((item) => item.id === id);
   const account: GuestAccount | undefined = usesGuestApi
     ? guest ? accounts.find((item) => 'id' in item && item.id === guest.id) ?? guest : undefined
     : accounts.find((item) => item.email === email);
-  const ownsBooking = (booking: Booking) => usesGuestApi ? Boolean(guest && booking.accountId === guest.id) : Boolean(account && booking.accountEmail === account.email);
-  const myBookings = bookings.filter(ownsBooking);
+  const needsBookings = Boolean(usesGuestApi && guest && (page === 'bookings' || page === 'confirmed'));
+  const bookingScope = guest ? `${guest.id}:${route}:${bookingAttempt}` : '';
+  const bookingPage = bookingResult?.scope === bookingScope ? bookingResult : undefined;
+  const ownsBooking = (booking: Booking) => Boolean(account && booking.accountEmail === account.email);
+  const myBookings = usesGuestApi ? bookingPage?.rows ?? [] : bookings.filter(ownsBooking);
   const booking = myBookings.find((item) => item.id === id);
   const footerPage = footerPages.find((item) => item.id === page);
   const active = page === 'bookings' || page === 'confirmed' ? (account ? 'bookings' : 'profile') : page === 'profile' || page === 'login' || page === 'register' ? 'profile' : page && !footerPage ? 'explore' : page;
@@ -271,7 +277,17 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [intro]);
 
-  useEffect(() => writeSession(bookingStorageKey, bookings), [bookings]);
+  useEffect(() => { if (!usesGuestApi) writeSession(bookingStorageKey, bookings); }, [bookings]);
+  useEffect(() => {
+    if (!needsBookings) return;
+    let active = true;
+    guestBookingsApi.list().then((rows) => {
+      if (active) setBookingResult({ scope: bookingScope, rows });
+    }).catch((error: Error) => {
+      if (active) setBookingResult({ scope: bookingScope, error: error.message });
+    });
+    return () => { active = false; };
+  }, [needsBookings, bookingScope]);
   useEffect(() => writeSession(accountsKey, accounts), [accounts]);
   useEffect(() => { if (!usesGuestApi) writeSession(signInKey, email); }, [email]);
   useEffect(() => {
@@ -304,6 +320,7 @@ function App() {
   async function signOut() {
     if (usesGuestApi) await guestApi.logout();
     setGuest(null);
+    setBookingResult(undefined);
     setEmail('');
   }
 
@@ -311,7 +328,7 @@ function App() {
     if (!account || !venue) return 'Sign in to confirm your booking.';
     if (myBookings.some((item) => item.status === 'confirmed' && item.venueId === next.venueId && item.date === next.date && item.time === next.time)) return 'You already booked this time at this café. Choose a different time or cancel the existing booking.';
     if (!bookingDates().includes(next.date) || !slotsFor(venue, next.date, bookings).some((slot) => slot.time === next.time && slot.remaining)) return 'This time is no longer available. Choose another slot.';
-    setBookings([{ ...next, accountEmail: usesGuestApi ? undefined : next.accountEmail, accountId: guest?.id, createdAt: new Date().toISOString() }, ...bookings]);
+    setBookings([{ ...next, accountEmail: next.accountEmail, createdAt: new Date().toISOString() }, ...bookings]);
     location.hash = `/confirmed/${next.id}`;
   }
 
@@ -323,7 +340,13 @@ function App() {
     }
   }
 
-  function cancelBooking(id: string) {
+  async function cancelBooking(id: string) {
+    if (usesGuestApi) {
+      const saved = await guestBookingsApi.cancel(id);
+      setBookingResult((previous) => previous?.scope === bookingScope && previous.rows
+        ? { ...previous, rows: previous.rows.map((item) => item.id === id ? saved : item) } : previous);
+      return;
+    }
     setBookings((items) => items.map((item) => item.id === id && ownsBooking(item) && canCancel(item) ? { ...item, status: 'cancelled' } : item));
   }
 
@@ -341,10 +364,17 @@ function App() {
   </section>;
   else if (page === 'profile' || ((page === 'login' || page === 'register') && account)) screen = <Profile account={account} onSave={saveProfile} onSignOut={signOut} />;
   else if (page === 'login' || page === 'register') screen = <AccountForm key={route} accounts={accounts} initialMode={page} onSignIn={signIn} />;
+  else if (usesGuestApi && page === 'book') screen = account
+    ? <PublishedCatalog key={route} page={page} venueId={id} slotPath={time} account={account} />
+    : <AccountForm key={route} accounts={accounts} initialMode="register" context="Sign in or create an account to book this table." onSignIn={signIn} />;
   else if (!usesGuestApi && page === 'book' && venue) screen = account
     ? <BookingForm key={route} venue={venue} initialTime={time} initialDate={date} account={account} bookings={bookings} onBook={book} />
     : <AccountForm key={route} accounts={accounts} initialMode="register" context={`Continue to your table at ${venue.name}${time ? ` at ${time}` : ''}.`} onSignIn={signIn} />;
   else if (!account && (page === 'bookings' || page === 'confirmed')) screen = <AccountForm key={route} accounts={accounts} initialMode="login" context="Sign in to see your bookings." onSignIn={signIn} />;
+  else if (needsBookings && !bookingPage?.rows) screen = <section className="inner">
+    <h1>My bookings</h1>
+    {bookingPage?.error ? <><p role="alert">{bookingPage.error}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>Try again</button></> : <p role="status">Loading bookings…</p>}
+  </section>;
   else if (page === 'confirmed' && booking) screen = <Confirmation booking={booking} />;
   else if (page === 'bookings') screen = <BookingCalendar key={route} bookings={myBookings} initialBooking={booking} onCancel={cancelBooking} />;
   else if (footerPage) screen = <section className="inner information-page"><a className="back" href="#/"><ArrowLeft size={18} />Home</a><h1>{footerPage.title}</h1><p className="terms">This page is being prepared for the Earlyvo launch.</p></section>;

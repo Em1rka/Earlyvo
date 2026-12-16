@@ -35,7 +35,7 @@ export function allowedStatuses(booking: VenueBooking, now = Date.now()): Bookin
 }
 
 export function reservedTables(slotId: string, bookings: VenueBooking[]) {
-  return bookings.filter((booking) => booking.slotId === slotId && booking.status !== 'cancelled' && booking.status !== 'noShow').length;
+  return bookings.filter((booking) => booking.slotId === slotId && booking.status !== 'cancelled').length;
 }
 
 export function slotStatus(slot: Slot) {

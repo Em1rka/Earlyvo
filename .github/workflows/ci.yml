@@ -96,6 +96,20 @@ jobs:
           name: earlyvo-dist
           path: dist
 
+      - name: Check that the production booking API is ready
+        run: |
+          set -euo pipefail
+          for endpoint in https://earlyvo.org/api/v1/guests/bookings https://partner.earlyvo.org/api/v1/partners/bookings; do
+            body=$(mktemp)
+            status=$(curl --silent --show-error --max-time 15 --output "$body" --write-out '%{http_code}' "$endpoint")
+            if [[ "$status" != '401' ]] || ! jq -e '.detail == "not_authenticated"' "$body" >/dev/null; then
+              echo "Booking API is not ready at $endpoint (HTTP $status)."
+              rm -f "$body"
+              exit 1
+            fi
+            rm -f "$body"
+          done
+
       - name: Publish the verified build
         env:
           GH_TOKEN: ${{ github.token }}

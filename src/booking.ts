@@ -23,9 +23,20 @@ export type Booking = {
   time: string;
   guests: number;
   discount: number;
-  status: 'confirmed' | 'cancelled';
+  status: 'confirmed' | 'cancelled' | 'arrived' | 'noShow';
   createdAt?: string;
+  venueName?: string;
+  address?: string;
+  terms?: string;
+  cancellationReason?: string | null;
 };
+
+export const bookingStatusLabels = { confirmed: 'Confirmed', cancelled: 'Cancelled', arrived: 'Arrived', noShow: 'No show' } as const;
+
+export function bookingVenue(booking: Booking) {
+  if (booking.venueName) return { id: booking.venueId, name: booking.venueName, address: booking.address };
+  return venues.find((venue) => venue.id === booking.venueId);
+}
 
 export const discountTerms = 'Applies to food and non-alcoholic drinks on the regular menu. Pay at the venue.';
 const localDate = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Bishkek', year: 'numeric', month: 'numeric', day: 'numeric' });

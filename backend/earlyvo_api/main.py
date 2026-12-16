@@ -17,6 +17,7 @@ from pwdlib import PasswordHash
 from pydantic import BaseModel, EmailStr, Field, SecretStr, field_validator
 
 from .catalog import catalog_router
+from .bookings import bookings_router
 
 SESSION_SECONDS = 7 * 24 * 60 * 60
 password_hash = PasswordHash.recommended()
@@ -194,16 +195,20 @@ def create_app(dsn: str | None = None, *, secure_cookies: bool | None = None) ->
     @app.get('/api/health')
     def health(request: Request):
         with request.app.state.pool.connection() as connection:
-            connection.execute('SELECT 1 FROM venues LIMIT 1')
+            connection.execute('SELECT 1 FROM bookings LIMIT 1')
         return {'status': 'ok'}
 
     def partner_identity(request: Request) -> UUID:
         return session_account(request, 'partner', '__Host-earlyvo_partner' if secure else 'earlyvo_partner')['id']
 
+    def guest_identity(request: Request) -> UUID:
+        return session_account(request, 'guest', '__Host-earlyvo_guest' if secure else 'earlyvo_guest')['id']
+
     limit = auth_throttle(os.getenv('EARLYVO_AUTH_THROTTLE') == 'true')
     app.include_router(auth_router('partner', secure, limit))
     app.include_router(auth_router('guest', secure, limit))
     app.include_router(catalog_router(partner_identity, require_request_header))
+    app.include_router(bookings_router(guest_identity, partner_identity, require_request_header))
     return app
 
 

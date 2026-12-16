@@ -6,8 +6,9 @@ import { readSession, writeSession } from '../demo-session';
 import '../styles.css';
 import { AccessLayout, PartnerAccess, type PartnerAccount } from './access';
 import { partnerApi, usesPartnerApi } from '../auth-api';
+import { partnerBookingsApi } from '../booking-api';
 import { readWorkspace, saveWorkspace, type Workspace } from '../catalog-api';
-import { allowedStatuses, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueProfile } from './demo';
+import { allowedStatuses, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueBooking, type VenueProfile } from './demo';
 import { Bookings, Menu, Overview, Slots, VenueEditor, VenueForm } from './views';
 import './partner.css';
 
@@ -43,9 +44,14 @@ function App() {
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [bookingResult, setBookingResult] = useState<{ scope: string; rows?: VenueBooking[]; error?: string }>();
+  const [bookingAttempt, setBookingAttempt] = useState(0);
   const saving = useRef(false);
   const workspace = remote?.owner === accountId ? remote?.workspace : undefined;
-  const data = usesPartnerApi ? (workspace ? { ...workspace, bookings: [] } : undefined) : account?.workspace;
+  const needsBookings = Boolean(usesPartnerApi && workspace && ['overview', 'bookings', 'slots'].includes(current));
+  const bookingScope = `${accountId}:${current}:${bookingAttempt}`;
+  const bookingPage = bookingResult?.scope === bookingScope ? bookingResult : undefined;
+  const data = usesPartnerApi ? (workspace ? { ...workspace, bookings: bookingPage?.rows ?? [] } : undefined) : account?.workspace;
   const ready = Boolean(data);
 
   useEffect(() => {
@@ -64,6 +70,16 @@ function App() {
     });
     return () => { active = false; };
   }, [accountId, loadAttempt]);
+  useEffect(() => {
+    if (!needsBookings) return;
+    let active = true;
+    partnerBookingsApi.list().then((rows) => {
+      if (active) setBookingResult({ scope: bookingScope, rows });
+    }).catch((error: Error) => {
+      if (active) setBookingResult({ scope: bookingScope, error: error.message });
+    });
+    return () => { active = false; };
+  }, [needsBookings, bookingScope]);
   useEffect(() => {
     if (!usesPartnerApi) return;
     let active = true;
@@ -84,7 +100,7 @@ function App() {
     target?.focus({ preventScroll: true });
     if (details) target?.scrollIntoView({ block: 'nearest' });
     else window.scrollTo(0, 0);
-  }, [current, selectedId, page, account?.email, ready]);
+  }, [current, selectedId, page, account?.email, ready, bookingPage?.rows === undefined]);
 
   function remember(next: PartnerAccount) {
     const key = identity(next);
@@ -121,6 +137,7 @@ function App() {
     }
     setSession((previous) => ({ ...previous, activeEmail: '' }));
     setRemote(undefined);
+    setBookingResult(undefined);
     setLoadError('');
     setSaveError('');
     location.hash = '/login';
@@ -160,8 +177,14 @@ function App() {
     return true;
   }
 
-  function updateBooking(id: string, status: BookingStatus, reason: string) {
-    updateWorkspace((previous) => ({ ...previous, bookings: previous.bookings.map((booking) => booking.id === id && allowedStatuses(booking).includes(status) && (status !== 'cancelled' || reason.trim()) ? { ...booking, status, cancellationReason: status === 'cancelled' ? reason.trim() : undefined } : booking) }));
+  async function updateBooking(id: string, status: BookingStatus, reason: string) {
+    if (usesPartnerApi) {
+      const saved = await partnerBookingsApi.update(id, status, reason);
+      setBookingResult((previous) => previous?.scope === bookingScope && previous.rows
+        ? { ...previous, rows: previous.rows.map((booking) => booking.id === id ? saved : booking) } : previous);
+      return;
+    }
+    await updateWorkspace((previous) => ({ ...previous, bookings: previous.bookings.map((booking) => booking.id === id && allowedStatuses(booking).includes(status) && (status !== 'cancelled' || reason.trim()) ? { ...booking, status, cancellationReason: status === 'cancelled' ? reason.trim() : undefined } : booking) }));
   }
 
   function saveItem(item: MenuItem) {
@@ -204,9 +227,13 @@ function App() {
       <div className="partner-context"><span>{data.profile.name}</span><span>{account.name}</span></div>
       {signOutError && <p className="error" role="alert">{signOutError}</p>}
       {saveError && <p className="error" role="alert">{saveError}</p>}
-      {current === 'overview' && <Overview data={data} />}
-      {current === 'bookings' && <Bookings bookings={data.bookings} selectedId={selectedId} onUpdate={updateBooking} />}
-      {current === 'slots' && <Slots data={data} onSave={saveSlot} />}
+      {needsBookings && !bookingPage?.rows ? <section className="partner-panel">
+        {bookingPage?.error ? <><p className="error" role="alert">{bookingPage.error}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>Повторить</button></> : <p role="status">Загружаем брони…</p>}
+      </section> : <>
+        {current === 'overview' && <Overview data={data} />}
+        {current === 'bookings' && <Bookings bookings={data.bookings} selectedId={selectedId} onUpdate={updateBooking} onRefresh={usesPartnerApi ? () => setBookingAttempt((value) => value + 1) : undefined} />}
+        {current === 'slots' && <Slots data={data} onSave={saveSlot} />}
+      </>}
       {current === 'venue' && <VenueEditor profile={data.profile} onSave={(profile) => updateWorkspace((previous) => ({ ...previous, profile }))} />}
       {current === 'menu' && <Menu items={data.menu} onSave={saveItem} onAvailability={(id) => updateWorkspace((previous) => ({ ...previous, menu: previous.menu.map((item) => item.id === id ? { ...item, available: !item.available } : item) }))} />}
     </main>

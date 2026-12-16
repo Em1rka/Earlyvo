@@ -9,6 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 BISHKEK = ZoneInfo('Asia/Bishkek')
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, min_length=7, max_length=30, pattern=r'^[+0-9().\s-]+$')]
+
+
+def check_phone(phone: str) -> str:
+    if not 7 <= sum('0' <= char <= '9' for char in phone) <= 15:
+        raise ValueError('Phone must contain 7–15 digits')
+    return phone
 
 
 class Fields(BaseModel):
@@ -19,15 +26,10 @@ class Profile(Fields):
     name: ShortText
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
     hours: ShortText
-    phone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=7, max_length=30, pattern=r'^[+0-9().\s-]+$')]
+    phone: Phone
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
 
-    @field_validator('phone')
-    @classmethod
-    def validate_phone(cls, phone: str) -> str:
-        if not 7 <= sum('0' <= char <= '9' for char in phone) <= 15:
-            raise ValueError('Phone must contain 7–15 digits')
-        return phone
+    validate_phone = field_validator('phone')(check_phone)
 
 
 class MenuItem(Fields):
@@ -95,7 +97,7 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
         response.headers['Cache-Control'] = 'no-store'
         values = data.model_dump(mode='json')
         with request.app.state.pool.connection() as connection:
-            current = connection.execute('SELECT revision, slots FROM venues WHERE partner_id = %s FOR UPDATE', (account_id,)).fetchone()
+            current = connection.execute('SELECT id, revision, slots FROM venues WHERE partner_id = %s FOR UPDATE', (account_id,)).fetchone()
             if (current['revision'] if current else 0) != data.revision:
                 raise HTTPException(409, 'venue_conflict')
             previous_times = {
@@ -111,6 +113,17 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
                 raise HTTPException(422, 'offer_deadline_passed')
             profile, menu, slots = (Jsonb(values[key]) for key in ('profile', 'menu', 'slots'))
             if current:
+                occupied = connection.execute('''
+                    SELECT slot_id, count(*) AS reserved FROM bookings
+                    WHERE venue_id = %s AND status <> 'cancelled' GROUP BY slot_id
+                ''', (current['id'],)).fetchall()
+                old_slots = {slot['id']: Slot.model_validate(slot) for slot in current['slots']}
+                new_slots = {slot.id: slot for slot in data.slots}
+                for row in occupied:
+                    before = old_slots[row['slot_id']]
+                    after = new_slots.get(row['slot_id'])
+                    if not after or after.start != before.start or after.duration != before.duration or after.tables < row['reserved']:
+                        raise HTTPException(409, 'slot_has_bookings')
                 saved = connection.execute('''
                     UPDATE venues SET profile = %s, menu = %s, slots = %s, revision = revision + 1
                     WHERE partner_id = %s RETURNING profile, menu, slots, revision
@@ -128,7 +141,16 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
     def list_venues(request: Request, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         with request.app.state.pool.connection() as connection:
-            rows = connection.execute('SELECT id, profile, menu, slots FROM venues ORDER BY profile->>\'name\', id').fetchall()
+            rows = connection.execute('''
+                SELECT venues.id, profile, menu, slots, COALESCE(availability.reserved, '{}') AS reserved
+                FROM venues LEFT JOIN (
+                    SELECT venue_id, jsonb_object_agg(slot_id, reserved) AS reserved
+                    FROM (SELECT venue_id, slot_id, count(*) AS reserved FROM bookings
+                          WHERE status <> 'cancelled' GROUP BY venue_id, slot_id) AS occupied
+                    GROUP BY venue_id
+                ) AS availability ON availability.venue_id = venues.id
+                ORDER BY profile->>'name', venues.id
+            ''').fetchall()
         now = datetime.now(BISHKEK)
         return [
             {
@@ -138,7 +160,10 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
                     {key: item[key] for key in ('id', 'name', 'category', 'price')}
                     for item in row['menu'] if item['available']
                 ],
-                'slots': [item for item in row['slots'] if item['published'] and Slot.model_validate(item).cutoff > now],
+                'slots': [
+                    {**item, 'remaining': item['tables'] - row['reserved'].get(item['id'], 0)}
+                    for item in row['slots'] if item['published'] and Slot.model_validate(item).cutoff > now
+                ],
             }
             for row in rows
         ]
