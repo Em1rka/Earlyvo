@@ -34,6 +34,7 @@ test('registers a partner, requires a venue and restores the workspace after sig
   await page.getByLabel('Телефон', { exact: true }).fill('+996 555 000 090');
   await page.getByRole('button', { name: 'Сохранить и открыть кабинет' }).click();
   await expect(page.getByRole('heading', { name: 'Обзор заведения' })).toBeVisible();
+  await expect(page.locator('a[href="/"], a[href="https://earlyvo.org/"]')).toHaveCount(0);
   await expect(page.getByText('Подтверждённых визитов на ближайшие даты пока нет.')).toBeVisible();
   await page.reload();
   await page.getByRole('navigation').getByRole('link', { name: 'Заведение' }).click();
@@ -69,7 +70,7 @@ test('serves the partner entry at the subdomain root', async ({ page, baseURL })
     await page.goto(host);
     await expect(page.getByRole('heading', { name: 'Вход в кабинет', exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-    await expect(page.getByRole('link', { name: 'На гостевой сайт', exact: true })).toHaveAttribute('href', 'https://earlyvo.org/');
+    await expect(page.locator('a[href="/"], a[href="https://earlyvo.org/"]')).toHaveCount(0);
     await expect(page).toHaveURL(`${host}/`);
   } finally {
     await page.unrouteAll({ behavior: 'wait' });

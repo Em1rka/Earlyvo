@@ -1,16 +1,15 @@
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import logo from '../../design/лого и слоган.png';
 import { demoVerifier, type DemoAccount } from '../demo-session';
 import type { PartnerDemo } from './demo';
 
 export type PartnerAccount = Pick<DemoAccount, 'email' | 'name' | 'salt' | 'verifier'> & { workspace?: PartnerDemo };
-export const guestSite = location.hostname === 'partner.earlyvo.org' ? 'https://earlyvo.org/' : '/';
 
 export function AccessLayout({ children }: { children: ReactNode }) {
   return <main id="partner-content" tabIndex={-1} className="partner partner-entry">
     <section className="partner-entry-card">
-      <a className="wordmark" href={guestSite} aria-label="На гостевой сайт Earlyvo"><img src={logo} alt="Earlyvo" /></a>
+      <div className="wordmark"><img src={logo} alt="Earlyvo" /></div>
       {children}
     </section>
     <div className="partner-entry-photo" aria-hidden="true" />
@@ -62,6 +61,5 @@ export function PartnerAccess({ registering, accounts, onAccess }: { registering
     </form>
     <p>{registering ? 'Уже есть аккаунт?' : 'Впервые в Earlyvo?'} <a className="partner-inline-link" href={registering ? '#/login' : '#/register'}>{registering ? 'Войти' : 'Зарегистрироваться'}</a></p>
     <p className="partner-muted">Предпросмотр фронтенда. Используйте тестовую почту и пароль. Доступ действует в текущей вкладке.</p>
-    <a className="partner-link" href={guestSite}><ArrowLeft size={17} aria-hidden="true" /> На гостевой сайт</a>
   </AccessLayout>;
 }

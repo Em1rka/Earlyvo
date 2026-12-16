@@ -1,10 +1,10 @@
-import { ArrowLeft, CalendarDays, Clock3, LayoutGrid, LogOut, Store, Utensils } from 'lucide-react';
+import { CalendarDays, Clock3, LayoutGrid, LogOut, Store, Utensils } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import logo from '../../design/лого и слоган.png';
 import { readSession, writeSession } from '../demo-session';
 import '../styles.css';
-import { AccessLayout, guestSite, PartnerAccess, type PartnerAccount } from './access';
+import { AccessLayout, PartnerAccess, type PartnerAccount } from './access';
 import { allowedStatuses, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueProfile } from './demo';
 import { Bookings, Menu, Overview, Slots, VenueEditor, VenueForm } from './views';
 import './partner.css';
@@ -93,7 +93,7 @@ function App() {
       <div className="partner-brand"><a className="wordmark" href="#/overview" aria-label="Earlyvo — обзор"><img src={logo} alt="Earlyvo" /></a><span>Кабинет заведения</span></div>
       <div className="partner-venue"><span className="partner-venue-icon"><Store size={19} aria-hidden="true" /></span><div><strong>{data.profile.name}</strong><small>Бишкек</small></div></div>
       <nav aria-label="Разделы кабинета">{navigation.map(({ id, label, icon: Icon }) => <a key={id} href={`#/${id}`} aria-current={current === id ? 'page' : undefined}><Icon size={20} aria-hidden="true" />{label}</a>)}</nav>
-      <div className="partner-sidebar-bottom"><a href={guestSite}><ArrowLeft size={18} aria-hidden="true" /> Гостевой сайт</a><button type="button" onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button></div>
+      <div className="partner-sidebar-bottom"><button type="button" onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button></div>
     </aside>
     <main id="partner-content" className="partner-content" tabIndex={-1}>
       <div className="partner-context"><span>{data.profile.name}</span><span>{account.name}</span></div>
