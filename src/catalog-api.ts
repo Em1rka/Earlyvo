@@ -32,10 +32,10 @@ export async function saveWorkspace(workspace: Workspace): Promise<Workspace> {
   return response.json();
 }
 
-export async function readVenues(signal: AbortSignal): Promise<PublishedVenue[]> {
+export async function readVenues(signal: AbortSignal): Promise<{ venues: PublishedVenue[]; tracksActivity: boolean }> {
   const response = await fetch('/api/v1/venues', { cache: 'no-store', signal });
   if (!response.ok) throw new Error('Unable to load venues.');
-  return response.json();
+  return { venues: await response.json(), tracksActivity: response.headers.get('X-Earlyvo-Activity') === '1' };
 }
 
 export type Recommendations = { cold_start: boolean; items: { venue_id: string; discount: number; impression_id?: string }[] };
@@ -54,6 +54,15 @@ export function recordImpression(id: string) {
   return fetch(`/api/v1/recommendations/impressions/${encodeURIComponent(id)}/shown`, {
     method: 'POST', headers: { 'X-Earlyvo-Request': '1' }, keepalive: true,
   });
+}
+
+export function trackVenueActivity(venueId: string, event: { kind: 'menu_view' } | { kind: 'time_select'; slotId: string }) {
+  void fetch(`/api/v1/recommendations/activity/${encodeURIComponent(venueId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Earlyvo-Request': '1' },
+    body: JSON.stringify(event),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 export function trackVenueClick(id: string) {

@@ -390,3 +390,54 @@ def test_recommendations_rank_available_venues_and_isolate_clicks(database):
             ''', (impression,))
         _, validation = real_examples(database)
         assert len(validation) == 1 and validation[0][1] == 1
+
+
+def test_recommendations_use_menu_and_selected_time(database):
+    path = '/api/v1/recommendations'
+    venue_path = '/api/v1/partners/venue'
+    date = (datetime.now(BISHKEK).date() + timedelta(days=4)).isoformat()
+    profile = {'address': 'Chuy Avenue', 'hours': '08:00–22:00',
+               'phone': '+996 555 123 456', 'description': 'Coffee and lunch'}
+    slot = {'id': 'offer', 'date': date, 'duration': 60, 'minGuests': 1,
+            'maxGuests': 4, 'tables': 2, 'deadlineHours': 12, 'terms': 'Menu offer', 'published': True}
+    with (
+        TestClient(create_app(database, secure_cookies=False)) as owner,
+        TestClient(create_app(database, secure_cookies=False)) as guest,
+        TestClient(create_app(database, secure_cookies=False)) as visitor,
+    ):
+        for index, (category, time, discount) in enumerate([
+            ('coffee', '10:00', 10), ('coffee', '19:00', 35), ('restaurant', '18:00', 60),
+        ]):
+            assert register(owner, f'activity-owner{index}@example.com').status_code == 201
+            workspace = {
+                'profile': {**profile, 'name': f'Activity Venue {index}', 'category': category},
+                'slots': [{**slot, 'time': time, 'discount': discount}],
+                'menu': [{'id': 'coffee', 'name': 'Coffee', 'category': 'Drinks', 'price': 180, 'available': True}],
+                'revision': 0,
+            }
+            assert owner.put(venue_path, headers=HEADERS, json=workspace).status_code == 200
+            assert owner.post(f'{AUTH}/logout', headers=HEADERS).status_code == 204
+        catalog = visitor.get('/api/v1/venues')
+        assert catalog.headers['x-earlyvo-activity'] == '1'
+        morning, evening, restaurant = [row['id'] for row in catalog.json()]
+        assert visitor.get(path).json()['items'][0]['venue_id'] == restaurant
+        activity = f'{path}/activity/{morning}'
+        assert visitor.post(activity, headers=HEADERS, json={'kind': 'menu_view'}).status_code == 401
+        assert guest.post('/api/v1/guests/auth/register', headers=HEADERS,
+                          json={'name': 'Guest', 'email': 'activity-guest@example.com', 'password': PASSWORD}).status_code == 201
+        assert guest.post(activity, json={'kind': 'menu_view'}).status_code == 403
+        assert guest.post(activity, headers=HEADERS, json={'kind': 'time_select'}).status_code == 422
+        assert guest.post(activity, headers=HEADERS, json={'kind': 'time_select', 'slotId': 'unknown'}).status_code == 404
+        for _ in range(2):
+            assert guest.post(activity, headers=HEADERS, json={'kind': 'menu_view'}).status_code == 204
+        result = guest.get(path).json()
+        assert result['cold_start'] is False
+        assert result['items'][0]['venue_id'] == evening
+        for _ in range(2):
+            assert guest.post(activity, headers=HEADERS, json={'kind': 'time_select', 'slotId': 'offer'}).status_code == 204
+        assert guest.get(path).json()['items'][0] == {'venue_id': morning, 'discount': 10}
+        assert visitor.get(path).json()['items'][0]['venue_id'] == restaurant
+        with psycopg.connect(database) as connection:
+            assert connection.execute('SELECT kind, period FROM recommendation_activity ORDER BY kind').fetchall() == [
+                ('menu_view', 'none'), ('time_select', 'morning'),
+            ]

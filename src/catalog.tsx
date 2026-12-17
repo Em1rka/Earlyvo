@@ -3,17 +3,43 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { GuestAccount } from './account';
 import { formatDate } from './booking';
 import { guestBookingsApi } from './booking-api';
-import { readRecommendations, readVenues, recordImpression, trackVenueClick, type PublishedSlot, type PublishedVenue, type Recommendations } from './catalog-api';
+import { readRecommendations, readVenues, recordImpression, trackVenueActivity, trackVenueClick, type PublishedSlot, type PublishedVenue, type Recommendations } from './catalog-api';
 import { isValidPhone } from './demo-session';
 
 const money = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 
-function PublishedDetails({ venue, impressionId }: { venue: PublishedVenue; impressionId?: string }) {
+function PublishedDetails({ venue, impressionId, track }: { venue: PublishedVenue; impressionId?: string; track: boolean }) {
   const slots = [...venue.slots].sort((left, right) => `${left.date} ${left.time}`.localeCompare(`${right.date} ${right.time}`));
   const dates = [...new Set(slots.map((slot) => slot.date))];
   const [selected, setSelected] = useState('');
   const date = dates.includes(selected) ? selected : dates[0];
   const categories = [...new Set(venue.menu.map((item) => item.category))];
+  const menuItem = useRef<HTMLLIElement>(null);
+  const firstItem = venue.menu[0]?.id;
+  useEffect(() => {
+    const item = menuItem.current;
+    if (!track || !item || !('IntersectionObserver' in window)) return;
+    let recorded = false;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!recorded && entry?.intersectionRatio >= 0.5 && document.visibilityState === 'visible') {
+        recorded = true;
+        trackVenueActivity(venue.id, { kind: 'menu_view' });
+        observer.disconnect();
+      }
+    }, { threshold: 0.5 });
+    const checkVisibleMenu = () => {
+      if (!recorded && document.visibilityState === 'visible') {
+        observer.unobserve(item);
+        observer.observe(item);
+      }
+    };
+    observer.observe(item);
+    document.addEventListener('visibilitychange', checkVisibleMenu);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', checkVisibleMenu);
+    };
+  }, [track, venue.id, firstItem]);
 
   return <section className="inner live-venue">
     <a className="back" href="#/explore"><ArrowLeft size={18} aria-hidden="true" />Explore cafés</a>
@@ -33,7 +59,7 @@ function PublishedDetails({ venue, impressionId }: { venue: PublishedVenue; impr
             <span>{slot.remaining} {slot.remaining === 1 ? 'table' : 'tables'} available · {slot.minGuests}–{slot.maxGuests} guests · {slot.duration} min</span>
             <span>{slot.terms}</span>
             <span>Offer closes {slot.deadlineHours} hours before the visit.</span>
-            {slot.remaining > 0 ? <a className="button primary" href={`#/book/${venue.id}/${encodeURIComponent(slot.id)}${impressionId ? `/${impressionId}` : ''}`}>Book a table</a> : <span>Fully booked</span>}
+            {slot.remaining > 0 ? <a className="button primary" href={`#/book/${venue.id}/${encodeURIComponent(slot.id)}${impressionId ? `/${impressionId}` : ''}`} onClick={track ? () => trackVenueActivity(venue.id, { kind: 'time_select', slotId: slot.id }) : undefined}>Book a table</a> : <span>Fully booked</span>}
           </li>)}</ul>
         </> : <p>No open offers right now.</p>}
       </section>
@@ -41,7 +67,7 @@ function PublishedDetails({ venue, impressionId }: { venue: PublishedVenue; impr
         <h2 id="live-menu">Menu</h2>
         {categories.length ? categories.map((category) => <section key={category}>
           <h3>{category}</h3>
-          <ul className="live-list">{venue.menu.filter((item) => item.category === category).map((item) => <li key={item.id}><strong>{item.name}</strong><span>{money.format(item.price)} som</span></li>)}</ul>
+          <ul className="live-list">{venue.menu.filter((item) => item.category === category).map((item) => <li key={item.id} ref={item.id === firstItem ? menuItem : undefined}><strong>{item.name}</strong><span>{money.format(item.price)} som</span></li>)}</ul>
         </section>) : <p>The menu is coming soon.</p>}
       </section>
     </div>
@@ -100,7 +126,8 @@ function LiveBookingForm({ venue, slot, account, impressionId }: { venue: Publis
 
 export function PublishedCatalog({ page, venueId, slotPath, account, impressionId }: { page: string; venueId?: string; slotPath?: string; account?: GuestAccount; impressionId?: string }) {
   const [query, setQuery] = useState('');
-  const [venues, setVenues] = useState<PublishedVenue[]>();
+  const [catalog, setCatalog] = useState<{ venues: PublishedVenue[]; tracksActivity: boolean }>();
+  const venues = catalog?.venues;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const guestId = account && 'id' in account ? account.id : '';
@@ -108,7 +135,7 @@ export function PublishedCatalog({ page, venueId, slotPath, account, impressionI
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const request = new AbortController();
-    readVenues(request.signal).then(setVenues).catch(() => { if (!request.signal.aborted) setFailed(true); });
+    readVenues(request.signal).then(setCatalog).catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
   }, [attempt]);
   useEffect(() => {
@@ -147,7 +174,7 @@ export function PublishedCatalog({ page, venueId, slotPath, account, impressionI
   if (page === 'cafe' || page === 'book') {
     const venue = venues.find((item) => item.id === venueId);
     if (!venue) return <section className="inner"><h1>Venue not found</h1><a className="back" href="#/explore">Explore cafés</a></section>;
-    if (page === 'cafe') return <PublishedDetails venue={venue} impressionId={impressionId} />;
+    if (page === 'cafe') return <PublishedDetails venue={venue} impressionId={impressionId} track={Boolean(guestId && catalog?.tracksActivity)} />;
     const slot = venue.slots.find((item) => encodeURIComponent(item.id) === slotPath);
     return slot && account ? <LiveBookingForm venue={venue} slot={slot} account={account} impressionId={impressionId} /> : <section className="inner"><h1>Slot unavailable</h1><a className="back" href={`#/cafe/${venue.id}`}>Back to {venue.name}</a></section>;
   }

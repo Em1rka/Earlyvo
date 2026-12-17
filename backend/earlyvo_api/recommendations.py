@@ -1,22 +1,52 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import model_validator
 
-from .catalog import BISHKEK, catalog_rows, open_slots
+from .catalog import BISHKEK, Fields, ShortText, Slot, catalog_rows, open_slots
 from .recommendation_model import ATTRIBUTION_HOURS, BASELINE_WEIGHTS, load_model
 
 HISTORY_DAYS = 90
 HALF_LIFE_DAYS = 7
+MENU_WEIGHT = 4
+TIME_WEIGHT = 6
 
 
-def rank_venues(rows, signals, popularity, booked_slots, now, limit, model=None):
+class RecommendationActivity(Fields):
+    kind: Literal['menu_view', 'time_select']
+    slotId: ShortText | None = None
+
+    @model_validator(mode='after')
+    def validate_slot(self):
+        if (self.kind == 'time_select') != (self.slotId is not None):
+            raise ValueError('Only time selections require a slot')
+        return self
+
+
+def time_period(hour):
+    if 6 <= hour < 12:
+        return 'morning'
+    if 12 <= hour < 17:
+        return 'afternoon'
+    if 17 <= hour < 23:
+        return 'evening'
+    return 'night'
+
+
+def decay(now, occurred_at):
+    age_days = max(0, (now - occurred_at).total_seconds() / 86400)
+    return 0.5 ** (age_days / HALF_LIFE_DAYS)
+
+
+def rank_venues(rows, signals, popularity, booked_slots, now, limit, model=None, preferred_periods=None):
     interests = Counter()
     for category, occurred_at, weight in signals:
-        age_days = max(0, (now - occurred_at).total_seconds() / 86400)
-        interests[category] += weight * 0.5 ** (age_days / HALF_LIFE_DAYS)
+        interests[category] += weight * decay(now, occurred_at)
+    preferred_periods = preferred_periods or {}
+    top_period = max(TIME_WEIGHT, max(preferred_periods.values(), default=0))
     top_interest = max(interests.values(), default=1)
     candidates = []
     for row in rows:
@@ -25,18 +55,24 @@ def rank_venues(rows, signals, popularity, booked_slots, now, limit, model=None)
             if remaining > 0 and (row['id'], slot.id) not in booked_slots
         ]
         if offers:
-            candidates.append((row, max(offers, key=lambda slot: (slot.discount, -slot.cutoff.timestamp()))))
+            candidates.append((row, offers))
 
     top_popularity = max((popularity.get(row['id'], 0) for row, _ in candidates), default=0) or 1
     scores = []
-    for row, offer in candidates:
+    for row, offers in candidates:
         category = row['profile'].get('category') or 'restaurant'
         affinity = interests[category] / top_interest
-        hours_left = (offer.cutoff - now).total_seconds() / 3600
-        urgency = 1.0 - min(hours_left / 48, 1.0)
-        features = (affinity, offer.discount / 100, popularity.get(row['id'], 0) / top_popularity, urgency)
-        score = model.score(features) if model else sum(weight * value for weight, value in zip(BASELINE_WEIGHTS, features))
-        scores.append((row['id'], category, score, offer.discount, features))
+        default_offer = max(offers, key=lambda slot: (slot.discount, -slot.cutoff.timestamp()))
+        alternatives = [slot for slot in offers if slot is not default_offer and time_period(slot.start.hour) in preferred_periods]
+        venue_scores = []
+        for offer in [default_offer, *alternatives]:
+            hours_left = (offer.cutoff - now).total_seconds() / 3600
+            urgency = 1.0 - min(hours_left / 48, 1.0)
+            features = (affinity, offer.discount / 100, popularity.get(row['id'], 0) / top_popularity, urgency)
+            score = model.score(features) if model else sum(weight * value for weight, value in zip(BASELINE_WEIGHTS, features))
+            time_bonus = 0.15 * preferred_periods.get(time_period(offer.start.hour), 0) / top_period
+            venue_scores.append((row['id'], category, score + time_bonus, offer.discount, features))
+        scores.append(max(venue_scores, key=lambda item: item[2]))
 
     seen = Counter()
     items = []
@@ -57,6 +93,7 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
         now = datetime.now(timezone.utc)
         since = now - timedelta(days=HISTORY_DAYS)
         signals = []
+        preferred_periods = Counter()
         booked_slots = set()
         with request.app.state.pool.connection() as connection:
             if guest_id:
@@ -74,6 +111,15 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
                     (row['category'], row['booked_at'] or datetime.combine(row['clicked_on'], datetime.min.time(), BISHKEK), row['weight'])
                     for row in activity
                 ]
+                for event in connection.execute('''
+                    SELECT kind, period, recorded_at, COALESCE(profile->>'category', 'restaurant') AS category
+                    FROM recommendation_activity JOIN venues ON venues.id = venue_id
+                    WHERE guest_id = %s AND event_day >= %s AND recorded_at >= %s
+                ''', (guest_id, since.astimezone(BISHKEK).date(), since)).fetchall():
+                    weight = MENU_WEIGHT if event['kind'] == 'menu_view' else TIME_WEIGHT
+                    signals.append((event['category'], event['recorded_at'], weight))
+                    if event['kind'] == 'time_select':
+                        preferred_periods[event['period']] += weight * decay(now, event['recorded_at'])
                 booked_slots = {
                     (row['venue_id'], row['slot_id']) for row in connection.execute('''
                         SELECT venue_id, slot_id FROM bookings
@@ -87,7 +133,7 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
                 ''', (since,)).fetchall()
             }
             rows = catalog_rows(connection)
-            result = rank_venues(rows, signals, popularity, booked_slots, now, limit, model)
+            result = rank_venues(rows, signals, popularity, booked_slots, now, limit, model, preferred_periods)
             for position, item in enumerate(result['items'], start=1):
                 features = item.pop('features')
                 if track:
@@ -95,7 +141,8 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
                     connection.execute('''
                         INSERT INTO recommendation_impressions (id, guest_id, venue_id, position, features, model_version)
                         VALUES (%s, %s, %s, %s, %s, %s)
-                    ''', (impression_id, guest_id, item['venue_id'], position, list(features), model.version if model else 'rules-v1'))
+                    ''', (impression_id, guest_id, item['venue_id'], position, list(features),
+                          f"{model.version if model else 'rules-v1'}+activity-v1"))
                     item['impression_id'] = impression_id
         return result
 
@@ -127,5 +174,34 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
                 INSERT INTO recommendation_clicks (guest_id, venue_id, clicked_on)
                 VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
             ''', (guest_id, venue_id, datetime.now(BISHKEK).date()))
+
+    @router.post('/recommendations/activity/{venue_id}', status_code=204, dependencies=[Depends(request_guard)])
+    def record_activity(venue_id: UUID, event: RecommendationActivity, request: Request,
+                        guest_id: Annotated[UUID, Depends(guest_identity)]):
+        now = datetime.now(BISHKEK)
+        with request.app.state.pool.connection() as connection:
+            venue = connection.execute('SELECT menu, slots FROM venues WHERE id = %s', (venue_id,)).fetchone()
+            if not venue:
+                raise HTTPException(404, 'venue_not_found')
+            period = 'none'
+            if event.kind == 'menu_view':
+                if not any(item['available'] for item in venue['menu']):
+                    raise HTTPException(404, 'menu_not_available')
+            else:
+                raw = next((item for item in venue['slots'] if item['id'] == event.slotId), None)
+                if not raw or not raw['published']:
+                    raise HTTPException(404, 'slot_not_available')
+                slot = Slot.model_validate(raw)
+                occupied = connection.execute('''
+                    SELECT count(*) AS total, COALESCE(bool_or(guest_id = %s), false) AS already_booked
+                    FROM bookings WHERE venue_id = %s AND slot_id = %s AND status <> 'cancelled'
+                ''', (guest_id, venue_id, slot.id)).fetchone()
+                if slot.cutoff <= now or occupied['total'] >= slot.tables or occupied['already_booked']:
+                    raise HTTPException(404, 'slot_not_available')
+                period = time_period(slot.start.hour)
+            connection.execute('''
+                INSERT INTO recommendation_activity (guest_id, venue_id, kind, period, event_day)
+                VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+            ''', (guest_id, venue_id, event.kind, period, now.date()))
 
     return router

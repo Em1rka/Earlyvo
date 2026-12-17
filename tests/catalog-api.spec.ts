@@ -84,11 +84,18 @@ test('publishes a venue, menu and offer from the partner UI to a signed-out gues
     const shown = guest.waitForResponse((response) => /\/recommendations\/impressions\/[^/]+\/shown$/.test(response.url()));
     await guest.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
     await expect(guest.getByRole('heading', { name: 'Recommended for you' })).toBeVisible();
+    const menuViewed = guest.waitForResponse((response) => response.url().includes('/recommendations/activity/')
+      && response.request().postDataJSON()?.kind === 'menu_view');
     await guest.getByRole('link', { name: `View ${name}` }).click();
     expect((await shown).status()).toBe(204);
+    await guest.getByText('Flat white').scrollIntoViewIfNeeded();
+    expect((await menuViewed).status()).toBe(204);
     expect(guest.url()).toMatch(/#\/cafe\/[^/]+\/[\da-f-]{36}$/i);
     const attributedVenueUrl = guest.url();
+    const selectedTime = guest.waitForResponse((response) => response.url().includes('/recommendations/activity/')
+      && response.request().postDataJSON()?.kind === 'time_select');
     await guest.getByRole('link', { name: 'Book a table' }).click();
+    expect((await selectedTime).status()).toBe(204);
     await guest.getByLabel('Phone number').fill('+996 700 222 333');
     const attributedBooking = guest.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/guests/bookings'));
     await guest.getByRole('button', { name: 'Confirm booking' }).click();

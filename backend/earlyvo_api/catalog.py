@@ -164,6 +164,7 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
     @router.get('/venues')
     def list_venues(request: Request, response: Response):
         response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Earlyvo-Activity'] = '1'
         with request.app.state.pool.connection() as connection:
             rows = catalog_rows(connection)
         now = datetime.now(BISHKEK)
