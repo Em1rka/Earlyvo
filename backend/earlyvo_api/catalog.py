@@ -1,5 +1,5 @@
 from datetime import date as calendar_date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -28,6 +28,7 @@ class Profile(Fields):
     hours: ShortText
     phone: Phone
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    category: Literal['coffee', 'restaurant', 'asian_food'] | None = None
 
     validate_phone = field_validator('phone')(check_phone)
 
@@ -83,21 +84,42 @@ class Workspace(Fields):
         return self
 
 
+def catalog_rows(connection):
+    return connection.execute('''
+        SELECT venues.id, profile, menu, slots, COALESCE(availability.reserved, '{}') AS reserved
+        FROM venues LEFT JOIN (
+            SELECT venue_id, jsonb_object_agg(slot_id, reserved) AS reserved
+            FROM (SELECT venue_id, slot_id, count(*) AS reserved FROM bookings
+                  WHERE status <> 'cancelled' GROUP BY venue_id, slot_id) AS occupied
+            GROUP BY venue_id
+        ) AS availability ON availability.venue_id = venues.id
+        ORDER BY profile->>'name', venues.id
+    ''').fetchall()
+
+
+def open_slots(row, now):
+    for item in row['slots']:
+        if item['published']:
+            slot = Slot.model_validate(item)
+            if slot.cutoff > now:
+                yield slot, slot.tables - row['reserved'].get(slot.id, 0)
+
+
 def catalog_router(partner_identity, request_guard) -> APIRouter:
     router = APIRouter(prefix='/api/v1', tags=['Venues'])
 
-    @router.get('/partners/venue', response_model=Workspace | None)
+    @router.get('/partners/venue', response_model=Workspace | None, response_model_exclude_none=True)
     def get_venue(request: Request, response: Response, account_id: UUID = Depends(partner_identity)):
         response.headers['Cache-Control'] = 'no-store'
         with request.app.state.pool.connection() as connection:
             return connection.execute('SELECT profile, menu, slots, revision FROM venues WHERE partner_id = %s', (account_id,)).fetchone()
 
-    @router.put('/partners/venue', response_model=Workspace, dependencies=[Depends(request_guard)])
+    @router.put('/partners/venue', response_model=Workspace, response_model_exclude_none=True, dependencies=[Depends(request_guard)])
     def save_venue(data: Workspace, request: Request, response: Response, account_id: UUID = Depends(partner_identity)):
         response.headers['Cache-Control'] = 'no-store'
-        values = data.model_dump(mode='json')
+        values = data.model_dump(mode='json', exclude_none=True)
         with request.app.state.pool.connection() as connection:
-            current = connection.execute('SELECT id, revision, slots FROM venues WHERE partner_id = %s FOR UPDATE', (account_id,)).fetchone()
+            current = connection.execute('SELECT id, profile, revision, slots FROM venues WHERE partner_id = %s FOR UPDATE', (account_id,)).fetchone()
             if (current['revision'] if current else 0) != data.revision:
                 raise HTTPException(409, 'venue_conflict')
             previous_times = {
@@ -111,6 +133,8 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
                 for slot in data.slots
             ):
                 raise HTTPException(422, 'offer_deadline_passed')
+            if current and 'category' not in data.profile.model_fields_set and current['profile'].get('category'):
+                values['profile']['category'] = current['profile']['category']
             profile, menu, slots = (Jsonb(values[key]) for key in ('profile', 'menu', 'slots'))
             if current:
                 occupied = connection.execute('''
@@ -141,16 +165,7 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
     def list_venues(request: Request, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         with request.app.state.pool.connection() as connection:
-            rows = connection.execute('''
-                SELECT venues.id, profile, menu, slots, COALESCE(availability.reserved, '{}') AS reserved
-                FROM venues LEFT JOIN (
-                    SELECT venue_id, jsonb_object_agg(slot_id, reserved) AS reserved
-                    FROM (SELECT venue_id, slot_id, count(*) AS reserved FROM bookings
-                          WHERE status <> 'cancelled' GROUP BY venue_id, slot_id) AS occupied
-                    GROUP BY venue_id
-                ) AS availability ON availability.venue_id = venues.id
-                ORDER BY profile->>'name', venues.id
-            ''').fetchall()
+            rows = catalog_rows(connection)
         now = datetime.now(BISHKEK)
         return [
             {
@@ -161,8 +176,8 @@ def catalog_router(partner_identity, request_guard) -> APIRouter:
                     for item in row['menu'] if item['available']
                 ],
                 'slots': [
-                    {**item, 'remaining': item['tables'] - row['reserved'].get(item['id'], 0)}
-                    for item in row['slots'] if item['published'] and Slot.model_validate(item).cutoff > now
+                    {**slot.model_dump(mode='json'), 'remaining': remaining}
+                    for slot, remaining in open_slots(row, now)
                 ],
             }
             for row in rows

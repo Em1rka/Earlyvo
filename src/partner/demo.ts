@@ -1,6 +1,7 @@
 import { bishkekDate } from '../booking';
 
-export type VenueProfile = { name: string; address: string; hours: string; phone: string; description: string };
+export const venueCategories = { coffee: 'Кофейня', restaurant: 'Ресторан', asian_food: 'Азиатская кухня' } as const;
+export type VenueProfile = { name: string; address: string; hours: string; phone: string; description: string; category?: keyof typeof venueCategories };
 export type MenuItem = { id: string; name: string; category: string; price: number; available: boolean };
 export type Slot = {
   id: string; date: string; time: string; duration: number; minGuests: number; maxGuests: number;

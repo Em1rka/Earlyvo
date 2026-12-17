@@ -96,7 +96,7 @@ jobs:
           name: earlyvo-dist
           path: dist
 
-      - name: Check that the production booking API is ready
+      - name: Check that the production booking and recommendations APIs are ready
         run: |
           set -euo pipefail
           for endpoint in https://earlyvo.org/api/v1/guests/bookings https://partner.earlyvo.org/api/v1/partners/bookings; do
@@ -109,6 +109,8 @@ jobs:
             fi
             rm -f "$body"
           done
+          curl --fail --silent --show-error --max-time 15 https://earlyvo.org/api/v1/recommendations |
+            jq -e '(.cold_start == true) and (.items | type == "array")' >/dev/null
 
       - name: Publish the verified build
         env:

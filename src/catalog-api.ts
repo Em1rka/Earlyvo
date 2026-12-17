@@ -37,3 +37,19 @@ export async function readVenues(signal: AbortSignal): Promise<PublishedVenue[]>
   if (!response.ok) throw new Error('Unable to load venues.');
   return response.json();
 }
+
+export type Recommendations = { cold_start: boolean; items: { venue_id: string; discount: number }[] };
+
+export async function readRecommendations(signal: AbortSignal): Promise<Recommendations> {
+  const response = await fetch('/api/v1/recommendations', { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Unable to load recommendations.');
+  return response.json();
+}
+
+export function trackVenueClick(id: string) {
+  void fetch(`/api/v1/recommendations/clicks/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'X-Earlyvo-Request': '1' },
+    keepalive: true,
+  }).catch(() => {});
+}

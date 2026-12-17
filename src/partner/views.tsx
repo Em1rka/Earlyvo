@@ -1,7 +1,7 @@
 import { ArrowRight, CalendarDays, Clock3, MapPin, Phone, Plus, Tag, Users } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { isValidPhone } from '../demo-session';
-import { allowedStatuses, blankSlot, dateLabel, reservedTables, slotProblem, slotStatus, som, statusLabel, visitDate, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueBooking, type VenueProfile } from './demo';
+import { allowedStatuses, blankSlot, dateLabel, reservedTables, slotProblem, slotStatus, som, statusLabel, venueCategories, visitDate, type BookingStatus, type MenuItem, type PartnerDemo, type Slot, type VenueBooking, type VenueProfile } from './demo';
 
 function Status({ status }: { status: BookingStatus }) {
   return <span className={`partner-status ${status}`}>{statusLabel[status]}</span>;
@@ -86,7 +86,8 @@ export function VenueForm({ profile, onSave, submitLabel = 'Сохранить �
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const next: VenueProfile = { name: String(fields.get('name')).trim(), address: String(fields.get('address')).trim(), hours: String(fields.get('hours')).trim(), phone: String(fields.get('phone')).trim(), description: String(fields.get('description')).trim() };
+    const category = Object.keys(venueCategories).find((key) => key === fields.get('venue-category')) as VenueProfile['category'];
+    const next: VenueProfile = { name: String(fields.get('name')).trim(), address: String(fields.get('address')).trim(), hours: String(fields.get('hours')).trim(), phone: String(fields.get('phone')).trim(), description: String(fields.get('description')).trim(), category };
     if (!next.name || !next.address || !next.hours || !next.description || !isValidPhone(next.phone)) {
       setError('Заполните поля и укажите телефон с 7–15 цифрами.');
       return;
@@ -96,6 +97,9 @@ export function VenueForm({ profile, onSave, submitLabel = 'Сохранить �
 
   return <form className="partner-panel partner-form" onSubmit={submit} onChange={() => { setError(''); setMessage(''); }}>
       <label className="field">Название<input name="name" defaultValue={profile.name} maxLength={100} required /></label>
+      <label className="field">Категория заведения<select name="venue-category" defaultValue={profile.category ?? 'restaurant'}>
+        {Object.entries(venueCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
       <label className="field">Адрес<input name="address" defaultValue={profile.address} maxLength={160} required /></label>
       <div className="partner-form-pair"><label className="field">Часы работы<input name="hours" defaultValue={profile.hours} maxLength={80} required /></label><label className="field">Телефон<input name="phone" type="tel" defaultValue={profile.phone} maxLength={30} required /></label></div>
       <label className="field">Описание<textarea name="description" defaultValue={profile.description} maxLength={600} required /></label>

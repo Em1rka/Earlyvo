@@ -18,6 +18,7 @@ from pydantic import BaseModel, EmailStr, Field, SecretStr, field_validator
 
 from .catalog import catalog_router
 from .bookings import bookings_router
+from .recommendations import recommendations_router
 
 SESSION_SECONDS = 7 * 24 * 60 * 60
 password_hash = PasswordHash.recommended()
@@ -204,11 +205,20 @@ def create_app(dsn: str | None = None, *, secure_cookies: bool | None = None) ->
     def guest_identity(request: Request) -> UUID:
         return session_account(request, 'guest', '__Host-earlyvo_guest' if secure else 'earlyvo_guest')['id']
 
+    def optional_guest(request: Request) -> UUID | None:
+        try:
+            return guest_identity(request)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+            return None
+
     limit = auth_throttle(os.getenv('EARLYVO_AUTH_THROTTLE') == 'true')
     app.include_router(auth_router('partner', secure, limit))
     app.include_router(auth_router('guest', secure, limit))
     app.include_router(catalog_router(partner_identity, require_request_header))
     app.include_router(bookings_router(guest_identity, partner_identity, require_request_header))
+    app.include_router(recommendations_router(optional_guest, guest_identity, require_request_header))
     return app
 
 

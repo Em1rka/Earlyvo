@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { GuestAccount } from './account';
 import { formatDate } from './booking';
 import { guestBookingsApi } from './booking-api';
-import { readVenues, type PublishedSlot, type PublishedVenue } from './catalog-api';
+import { readRecommendations, readVenues, trackVenueClick, type PublishedSlot, type PublishedVenue, type Recommendations } from './catalog-api';
 import { isValidPhone } from './demo-session';
 
 const money = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
@@ -103,11 +103,25 @@ export function PublishedCatalog({ page, venueId, slotPath, account }: { page: s
   const [venues, setVenues] = useState<PublishedVenue[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const guestId = account && 'id' in account ? account.id : '';
+  const [recommendations, setRecommendations] = useState<Recommendations & { guestId: string }>();
   useEffect(() => {
     const request = new AbortController();
     readVenues(request.signal).then(setVenues).catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
   }, [attempt]);
+  useEffect(() => {
+    if (page) return;
+    const request = new AbortController();
+    readRecommendations(request.signal).then((result) => {
+      if (!request.signal.aborted) setRecommendations({ guestId, ...result });
+    }).catch(() => {});
+    return () => request.abort();
+  }, [page, attempt, guestId]);
+  const openedVenue = page === 'cafe' && guestId ? venues?.find((venue) => venue.id === venueId)?.id : undefined;
+  useEffect(() => {
+    if (openedVenue) trackVenueClick(openedVenue);
+  }, [guestId, openedVenue]);
 
   if (failed) return <section className="catalog">
     <p role="alert">Unable to load venues.</p>
@@ -122,17 +136,26 @@ export function PublishedCatalog({ page, venueId, slotPath, account }: { page: s
     const slot = venue.slots.find((item) => encodeURIComponent(item.id) === slotPath);
     return slot && account ? <LiveBookingForm venue={venue} slot={slot} account={account} /> : <section className="inner"><h1>Slot unavailable</h1><a className="back" href={`#/cafe/${venue.id}`}>Back to {venue.name}</a></section>;
   }
+  const ranked = recommendations?.guestId === guestId ? recommendations : undefined;
+  const recommendedDiscounts = new Map(ranked?.items.map((item) => [item.venue_id, item.discount]));
+  const recommended = ranked?.items.flatMap(({ venue_id }) => {
+    const venue = venues.find((item) => item.id === venue_id);
+    return venue && venue.slots.some((slot) => slot.remaining > 0) ? [venue] : [];
+  }) ?? [];
   const matching = page ? venues.filter((venue) =>
     [venue.name, venue.address, ...venue.menu.map((item) => `${item.name} ${item.category}`)]
-      .some((value) => value.toLowerCase().includes(query.trim().toLowerCase()))) : venues.slice(0, 6);
+      .some((value) => value.toLowerCase().includes(query.trim().toLowerCase()))) : recommended.length ? recommended : venues.slice(0, 6);
+  const heading = recommended.length
+    ? ranked?.cold_start ? 'Featured offers' : 'Recommended for you'
+    : 'Cafés and restaurants';
 
   return <section className="catalog" aria-labelledby="live-catalog">
     <div className="catalog-heading">
       {page ? <><h1 id="live-catalog">Explore cafés</h1><label className="search"><Search size={19} aria-hidden="true" /><input type="search" aria-label="Search cafés" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search cafés…" /></label></>
-        : <><h2 id="live-catalog">Cafés and restaurants</h2><a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a></>}
+        : <><h2 id="live-catalog">{heading}</h2><a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a></>}
     </div>
     {matching.length ? <div className="card-grid">{matching.map((venue) => {
-      const discount = Math.max(0, ...venue.slots.map((slot) => slot.discount));
+      const discount = recommendedDiscounts.get(venue.id) ?? Math.max(0, ...venue.slots.filter((slot) => slot.remaining > 0).map((slot) => slot.discount));
       return <article className="venue-card" key={venue.id}><a className="card-link" href={`#/cafe/${venue.id}`} aria-label={`View ${venue.name}`}>
         <div className="card-image"><div className="live-venue-cover" aria-hidden="true"><Store size={44} /></div>{discount > 0 && <span className="discount-pill">Up to {discount}% off</span>}</div>
         <div className="card-body"><div><p className="venue-meta">{venue.address}</p><h3>{venue.name}</h3></div><span className="card-arrow"><ArrowRight size={20} aria-hidden="true" /></span></div>

@@ -268,6 +268,7 @@ def test_booking_capacity_retries_ownership_and_cancellation(database):
         winner, loser, confirmation = (first, second, results[0]) if results[0].status_code == 201 else (second, first, results[1])
         assert next(result for result in results if result.status_code == 409).json() == {'detail': 'slot_full'}
         booking_id = confirmation.json()['id']
+        assert winner.get('/api/v1/recommendations').json() == {'cold_start': False, 'items': []}
         assert winner.post(guest_path, headers=HEADERS, json=request).json() == confirmation.json()
         assert winner.post(guest_path, headers=HEADERS, json={**request, 'guests': 3}).json() == {'detail': 'booking_request_conflict'}
         assert winner.post(guest_path, headers=HEADERS, json={**request, 'requestId': str(uuid4())}).json() == {'detail': 'already_booked'}
@@ -277,6 +278,16 @@ def test_booking_capacity_retries_ownership_and_cancellation(database):
         assert owned['id'] == booking_id and owned['phone'] == request['phone'] and owned['party'] == 2
         assert 'phone' not in confirmation.json()
         assert owner.get(public_path).json()[0]['slots'][0]['remaining'] == 0
+        expanded = owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': [{**slot, 'tables': 2}]})
+        assert expanded.status_code == 200
+        assert owner.get(public_path).json()[0]['slots'][0]['remaining'] == 1
+        assert winner.get('/api/v1/recommendations').json()['items'] == []
+        assert loser.get('/api/v1/recommendations').json()['items'] == [{'venue_id': venue['id'], 'discount': 25}]
+        alternate = {**slot, 'id': 'alternate', 'time': '20:00', 'discount': 15}
+        added = owner.put(venue_path, headers=HEADERS, json={**expanded.json(), 'slots': [{**slot, 'tables': 2}, alternate]})
+        assert added.status_code == 200
+        assert winner.get('/api/v1/recommendations').json()['items'] == [{'venue_id': venue['id'], 'discount': 15}]
+        saved = owner.put(venue_path, headers=HEADERS, json={**added.json(), 'slots': [slot]}).json()
         assert owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': [{**slot, 'time': '18:00'}]}).json() == {'detail': 'slot_has_bookings'}
         assert owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': []}).json() == {'detail': 'slot_has_bookings'}
         closed = owner.put(venue_path, headers=HEADERS, json={**saved, 'slots': [{**slot, 'published': False}]})
@@ -304,3 +315,47 @@ def test_booking_capacity_retries_ownership_and_cancellation(database):
             removing = workers.submit(owner.put, venue_path, headers=HEADERS, json={**current, 'slots': []})
             booking = workers.submit(loser.post, guest_path, headers=HEADERS, json={**request, 'requestId': str(uuid4())})
             assert (removing.result().status_code, booking.result().status_code) in {(200, 404), (409, 201)}
+
+
+def test_recommendations_rank_available_venues_and_isolate_clicks(database):
+    recommendations = '/api/v1/recommendations'
+    profile = {'name': 'Café', 'address': 'Chuy Avenue', 'hours': '09:00–21:00',
+               'phone': '+996 555 123 456', 'description': 'Coffee and lunch'}
+    date = (datetime.now(BISHKEK).date() + timedelta(days=3)).isoformat()
+    slot = {'id': 'first', 'date': date, 'time': '14:00', 'duration': 60, 'minGuests': 1,
+            'maxGuests': 4, 'tables': 2, 'deadlineHours': 12, 'discount': 10,
+            'terms': 'Food menu only', 'published': True}
+    with (
+        TestClient(create_app(database, secure_cookies=False)) as owner,
+        TestClient(create_app(database, secure_cookies=False)) as guest,
+        TestClient(create_app(database, secure_cookies=False)) as visitor,
+    ):
+        for index, (category, discount, published) in enumerate([
+            ('coffee', 10, True), ('restaurant', 50, True), ('coffee', 90, False),
+        ]):
+            assert register(owner, f'owner{index}@example.com').status_code == 201
+            workspace = {'profile': {**profile, 'name': f'Venue {index}', 'category': category},
+                         'slots': [{**slot, 'discount': discount, 'published': published}], 'menu': [], 'revision': 0}
+            assert owner.put('/api/v1/partners/venue', headers=HEADERS, json=workspace).status_code == 200
+            assert owner.post(f'{AUTH}/logout', headers=HEADERS).status_code == 204
+        coffee, restaurant, _ = [venue['id'] for venue in visitor.get('/api/v1/venues').json()]
+        coffee_offer = {'venue_id': coffee, 'discount': 10}
+        restaurant_offer = {'venue_id': restaurant, 'discount': 50}
+        cold = {'cold_start': True, 'items': [restaurant_offer, coffee_offer]}
+        assert visitor.get(recommendations).json() == cold
+        assert visitor.get(f'{recommendations}?limit=1').json()['items'] == [restaurant_offer]
+        assert visitor.post(f'{recommendations}/clicks/{coffee}', headers=HEADERS).status_code == 401
+        assert guest.post('/api/v1/guests/auth/register', headers=HEADERS,
+                          json={'name': 'Guest', 'email': 'guest@example.com', 'password': PASSWORD}).status_code == 201
+        assert guest.post(f'{recommendations}/clicks/{coffee}').status_code == 403
+        for _ in range(2):
+            assert guest.post(f'{recommendations}/clicks/{coffee}', headers=HEADERS).status_code == 204
+        with psycopg.connect(database) as connection:
+            assert connection.execute('SELECT count(*) FROM recommendation_clicks').fetchone()[0] == 1
+        response = guest.get(recommendations)
+        assert response.headers['cache-control'] == 'private, no-store'
+        assert response.json() == {'cold_start': False, 'items': [coffee_offer, restaurant_offer]}
+        assert visitor.get(recommendations).json() == cold
+        with psycopg.connect(database) as connection:
+            connection.execute('UPDATE recommendation_clicks SET clicked_on = current_date - 91')
+        assert guest.get(recommendations).json() == cold

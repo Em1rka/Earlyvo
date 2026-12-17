@@ -77,8 +77,13 @@ test('publishes a venue, menu and offer from the partner UI to a signed-out gues
     await page.getByRole('button', { name: 'Обновить список' }).click();
     await expect(page.getByRole('link', { name: /Booking Guest.*Отменена/ })).toBeVisible();
 
+    const recordedClick = guest.waitForResponse((response) => response.url().includes('/recommendations/clicks/') && response.request().method() === 'POST');
     await guest.getByRole('link', { name: 'View café' }).click();
+    expect((await recordedClick).status()).toBe(204);
     await expect(guest.getByText(/4 tables available/)).toBeVisible();
+    await guest.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(guest.getByRole('heading', { name: 'Recommended for you' })).toBeVisible();
+    await guest.getByRole('link', { name: `View ${name}` }).click();
     await page.getByRole('link', { name: 'Слоты', exact: true }).click();
     await page.getByRole('button', { name: /Закрыть слот/ }).click();
     await expect(page.getByText(/Слот закрыт\./)).toBeVisible();

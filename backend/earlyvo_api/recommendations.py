@@ -1,0 +1,102 @@
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+
+from .catalog import BISHKEK, catalog_rows, open_slots
+
+HISTORY_DAYS = 90
+HALF_LIFE_DAYS = 7
+
+
+def rank_venues(rows, signals, popularity, booked_slots, now, limit):
+    interests = Counter()
+    for category, occurred_at, weight in signals:
+        age_days = max(0, (now - occurred_at).total_seconds() / 86400)
+        interests[category] += weight * 0.5 ** (age_days / HALF_LIFE_DAYS)
+    top_interest = max(interests.values(), default=1)
+    candidates = []
+    for row in rows:
+        offers = [
+            slot for slot, remaining in open_slots(row, now)
+            if remaining > 0 and (row['id'], slot.id) not in booked_slots
+        ]
+        if offers:
+            candidates.append((row, max(offers, key=lambda slot: (slot.discount, -slot.cutoff.timestamp()))))
+
+    top_popularity = max((popularity.get(row['id'], 0) for row, _ in candidates), default=0) or 1
+    scores = []
+    for row, offer in candidates:
+        category = row['profile'].get('category') or 'restaurant'
+        affinity = interests[category] / top_interest
+        hours_left = (offer.cutoff - now).total_seconds() / 3600
+        urgency = 1 - min(hours_left / 48, 1)
+        score = (0.55 * affinity + 0.20 * offer.discount / 100
+                 + 0.15 * popularity.get(row['id'], 0) / top_popularity + 0.10 * urgency)
+        scores.append((row['id'], category, score, offer.discount))
+
+    seen = Counter()
+    items = []
+    while scores and len(items) < limit:
+        index = max(range(len(scores)), key=lambda i: scores[i][2] * 0.75 ** seen[scores[i][1]])
+        venue_id, category, _, discount = scores.pop(index)
+        seen[category] += 1
+        items.append({'venue_id': venue_id, 'discount': discount})
+    return {'cold_start': not interests, 'items': items}
+
+
+def recommendations_router(optional_guest, guest_identity, request_guard):
+    router = APIRouter(prefix='/api/v1', tags=['Recommendations'])
+
+    @router.get('/recommendations')
+    def recommendations(request: Request, response: Response, guest_id: Annotated[UUID | None, Depends(optional_guest)],
+                        limit: Annotated[int, Query(ge=1, le=20)] = 6):
+        response.headers['Cache-Control'] = 'private, no-store'
+        now = datetime.now(timezone.utc)
+        since = now - timedelta(days=HISTORY_DAYS)
+        signals = []
+        booked_slots = set()
+        with request.app.state.pool.connection() as connection:
+            if guest_id:
+                activity = connection.execute('''
+                    SELECT COALESCE(profile->>'category', 'restaurant') AS category,
+                           clicked_on, NULL::timestamptz AS booked_at, 3 AS weight
+                    FROM recommendation_clicks JOIN venues ON venues.id = venue_id
+                    WHERE guest_id = %s AND clicked_on >= %s
+                    UNION ALL
+                    SELECT COALESCE(profile->>'category', 'restaurant'), NULL, created_at, 10
+                    FROM bookings JOIN venues ON venues.id = venue_id
+                    WHERE guest_id = %s AND created_at >= %s AND status IN ('confirmed', 'arrived')
+                ''', (guest_id, since.astimezone(BISHKEK).date(), guest_id, since)).fetchall()
+                signals = [
+                    (row['category'], row['booked_at'] or datetime.combine(row['clicked_on'], datetime.min.time(), BISHKEK), row['weight'])
+                    for row in activity
+                ]
+                booked_slots = {
+                    (row['venue_id'], row['slot_id']) for row in connection.execute('''
+                        SELECT venue_id, slot_id FROM bookings
+                        WHERE guest_id = %s AND visit_date >= %s AND status <> 'cancelled'
+                    ''', (guest_id, now.astimezone(BISHKEK).date())).fetchall()
+                }
+            popularity = {
+                row['venue_id']: row['total'] for row in connection.execute('''
+                    SELECT venue_id, count(*) AS total FROM bookings
+                    WHERE created_at >= %s AND status IN ('confirmed', 'arrived') GROUP BY venue_id
+                ''', (since,)).fetchall()
+            }
+            rows = catalog_rows(connection)
+        return rank_venues(rows, signals, popularity, booked_slots, now, limit)
+
+    @router.post('/recommendations/clicks/{venue_id}', status_code=204, dependencies=[Depends(request_guard)])
+    def click(venue_id: UUID, request: Request, guest_id: Annotated[UUID, Depends(guest_identity)]):
+        with request.app.state.pool.connection() as connection:
+            if not connection.execute('SELECT 1 FROM venues WHERE id = %s', (venue_id,)).fetchone():
+                raise HTTPException(404, 'venue_not_found')
+            connection.execute('''
+                INSERT INTO recommendation_clicks (guest_id, venue_id, clicked_on)
+                VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
+            ''', (guest_id, venue_id, datetime.now(BISHKEK).date()))
+
+    return router

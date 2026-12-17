@@ -55,7 +55,7 @@ function VenueGrid({ items }: { items: readonly Venue[] }) {
   return <div className="card-grid">{items.map((venue) => <VenueCard key={venue.id} venue={venue} />)}</div>;
 }
 
-function Home({ live = false }: { live?: boolean }) {
+function Home({ live = false, account }: { live?: boolean; account?: GuestAccount }) {
   return (
     <>
       <section className="hero">
@@ -66,7 +66,7 @@ function Home({ live = false }: { live?: boolean }) {
         </div>
         <div className="hero-art" aria-hidden="true"><img src={promotion} width={358} height={156} alt="" /></div>
       </section>
-      {live ? <PublishedCatalog page="" /> : <section className="catalog" aria-labelledby="catalog-title">
+      {live ? <PublishedCatalog page="" account={account} /> : <section className="catalog" aria-labelledby="catalog-title">
         <div className="catalog-heading">
           <h2 id="catalog-title">Popular cafés</h2>
           <a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a>
@@ -351,8 +351,8 @@ function App() {
   }
 
   let screen;
-  if (!page) screen = <Home live={usesGuestApi} />;
-  else if (usesGuestApi && (page === 'explore' || page === 'cafe')) screen = <PublishedCatalog key={route} page={page} venueId={id} />;
+  if (!page) screen = <Home live={usesGuestApi} account={account} />;
+  else if (usesGuestApi && (page === 'explore' || page === 'cafe')) screen = <PublishedCatalog key={route} page={page} venueId={id} account={account} />;
   else if (page === 'explore') screen = <SearchCatalog />;
   else if (page === 'cafe' && venue) screen = <VenueDetails key={venue.id} venue={venue} bookings={bookings} />;
   else if ((checking || checkError) && ['profile', 'login', 'register', 'book', 'bookings', 'confirmed'].includes(page)) screen = <section className="account-panel">
