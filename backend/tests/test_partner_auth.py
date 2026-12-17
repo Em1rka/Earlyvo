@@ -15,6 +15,7 @@ from psycopg.conninfo import make_conninfo
 from earlyvo_api.main import create_app, password_hash
 from earlyvo_api.catalog import BISHKEK
 from earlyvo_api.migrate import migrate
+from earlyvo_api.train_recommendations import real_examples
 
 
 AUTH = '/api/v1/partners/auth'
@@ -356,6 +357,36 @@ def test_recommendations_rank_available_venues_and_isolate_clicks(database):
         assert response.headers['cache-control'] == 'private, no-store'
         assert response.json() == {'cold_start': False, 'items': [coffee_offer, restaurant_offer]}
         assert visitor.get(recommendations).json() == cold
+        served = guest.post(f'{recommendations}/serve', headers=HEADERS)
+        assert served.status_code == 200
+        impression = served.json()['items'][0]['impression_id']
+        shown_path = f'{recommendations}/impressions/{impression}/shown'
+        assert visitor.post(shown_path, headers=HEADERS).status_code == 401
+        assert visitor.post('/api/v1/guests/auth/register', headers=HEADERS,
+                            json={'name': 'Another guest', 'email': 'another@example.com', 'password': PASSWORD}).status_code == 201
+        assert visitor.post(shown_path, headers=HEADERS).status_code == 404
+        reservation = {'venueId': coffee, 'slotId': slot['id'], 'requestId': str(uuid4()),
+                       'name': 'Guest', 'phone': '+996 700 222 333', 'guests': 2, 'impressionId': impression,
+                       'offer': {key: slot[key] for key in ('date', 'time', 'duration', 'discount', 'terms')}}
+        assert visitor.post('/api/v1/guests/bookings', headers=HEADERS, json=reservation).status_code == 201
+        reservation['requestId'] = str(uuid4())
+        assert guest.post('/api/v1/guests/bookings', headers=HEADERS, json=reservation).status_code == 201
         with psycopg.connect(database) as connection:
-            connection.execute('UPDATE recommendation_clicks SET clicked_on = current_date - 91')
-        assert guest.get(recommendations).json() == cold
+            shown_at = connection.execute('SELECT shown_at FROM recommendation_impressions WHERE id = %s', (impression,)).fetchone()[0]
+            assert shown_at is not None
+        for _ in range(2):
+            assert guest.post(shown_path, headers=HEADERS).status_code == 204
+        with psycopg.connect(database) as connection:
+            assert connection.execute('SELECT shown_at FROM recommendation_impressions WHERE id = %s', (impression,)).fetchone()[0] == shown_at
+            assert connection.execute('SELECT count(*) FROM bookings WHERE recommendation_impression_id = %s', (impression,)).fetchone()[0] == 1
+            connection.execute('''
+                UPDATE recommendation_impressions
+                SET served_at = now() - interval '10 days',
+                    shown_at = CASE WHEN id = %s THEN now() - interval '10 days' END
+            ''', (impression,))
+            connection.execute('''
+                UPDATE bookings SET created_at = now() - interval '10 days' + interval '15 minutes', visit_date = current_date - 8
+                WHERE recommendation_impression_id = %s
+            ''', (impression,))
+        _, validation = real_examples(database)
+        assert len(validation) == 1 and validation[0][1] == 1

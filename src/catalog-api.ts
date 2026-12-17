@@ -38,12 +38,22 @@ export async function readVenues(signal: AbortSignal): Promise<PublishedVenue[]>
   return response.json();
 }
 
-export type Recommendations = { cold_start: boolean; items: { venue_id: string; discount: number }[] };
+export type Recommendations = { cold_start: boolean; items: { venue_id: string; discount: number; impression_id?: string }[] };
 
-export async function readRecommendations(signal: AbortSignal): Promise<Recommendations> {
-  const response = await fetch('/api/v1/recommendations', { cache: 'no-store', signal });
+export async function readRecommendations(signal: AbortSignal, track: boolean): Promise<Recommendations> {
+  const response = await fetch(track ? '/api/v1/recommendations/serve' : '/api/v1/recommendations', {
+    cache: 'no-store', signal,
+    method: track ? 'POST' : 'GET',
+    headers: track ? { 'X-Earlyvo-Request': '1' } : undefined,
+  });
   if (!response.ok) throw new Error('Unable to load recommendations.');
   return response.json();
+}
+
+export function recordImpression(id: string) {
+  return fetch(`/api/v1/recommendations/impressions/${encodeURIComponent(id)}/shown`, {
+    method: 'POST', headers: { 'X-Earlyvo-Request': '1' }, keepalive: true,
+  });
 }
 
 export function trackVenueClick(id: string) {

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, StringConstraints, field_validator
 
 from .catalog import BISHKEK, Fields, Phone, ShortText, Slot, check_phone
+from .recommendation_model import ATTRIBUTION_HOURS
 
 
 class Offer(Fields):
@@ -24,6 +25,7 @@ class Reservation(Fields):
     phone: Phone
     guests: int = Field(ge=1, le=50, strict=True)
     offer: Offer
+    impressionId: UUID | None = None
     validate_phone = field_validator('phone')(check_phone)
 
 
@@ -75,7 +77,7 @@ def update_status(connection, row, status: str, reason: str = ''):
     ):
         raise HTTPException(409, 'booking_status_conflict')
     return connection.execute('''
-        UPDATE bookings SET status = %s, cancellation_reason = %s WHERE id = %s RETURNING *
+        UPDATE bookings SET status = %s, cancellation_reason = %s, status_changed_at = now() WHERE id = %s RETURNING *
     ''', (status, reason or None, row['id'])).fetchone()
 
 
@@ -122,11 +124,19 @@ def bookings_router(guest_identity, partner_identity, request_guard) -> APIRoute
             if reserved['tables'] >= slot.tables:
                 raise HTTPException(409, 'slot_full')
             saved = connection.execute('''
+                WITH attributed AS (
+                    UPDATE recommendation_impressions SET shown_at = COALESCE(shown_at, now())
+                    WHERE id = %s AND guest_id = %s AND venue_id = %s
+                    AND COALESCE(shown_at, served_at) BETWEEN now() - make_interval(hours => %s) AND now()
+                    RETURNING id
+                )
                 INSERT INTO bookings (id, guest_id, venue_id, request_id, slot_id, visit_date, visit_time,
-                                      duration, venue_name, address, guest_name, phone, guests, discount, terms)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                      duration, venue_name, address, guest_name, phone, guests, discount, terms, recommendation_impression_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        (SELECT id FROM attributed))
                 ON CONFLICT (guest_id, request_id) DO NOTHING RETURNING *
-            ''', (uuid4(), guest_id, data.venueId, data.requestId, data.slotId, slot.date,
+            ''', (data.impressionId, guest_id, data.venueId, ATTRIBUTION_HOURS,
+                  uuid4(), guest_id, data.venueId, data.requestId, data.slotId, slot.date,
                   time.fromisoformat(slot.time), slot.duration, venue['profile']['name'], venue['profile']['address'],
                   data.name, data.phone, data.guests, slot.discount, slot.terms)).fetchone()
             if saved is None:

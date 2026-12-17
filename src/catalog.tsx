@@ -3,12 +3,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { GuestAccount } from './account';
 import { formatDate } from './booking';
 import { guestBookingsApi } from './booking-api';
-import { readRecommendations, readVenues, trackVenueClick, type PublishedSlot, type PublishedVenue, type Recommendations } from './catalog-api';
+import { readRecommendations, readVenues, recordImpression, trackVenueClick, type PublishedSlot, type PublishedVenue, type Recommendations } from './catalog-api';
 import { isValidPhone } from './demo-session';
 
 const money = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 
-function PublishedDetails({ venue }: { venue: PublishedVenue }) {
+function PublishedDetails({ venue, impressionId }: { venue: PublishedVenue; impressionId?: string }) {
   const slots = [...venue.slots].sort((left, right) => `${left.date} ${left.time}`.localeCompare(`${right.date} ${right.time}`));
   const dates = [...new Set(slots.map((slot) => slot.date))];
   const [selected, setSelected] = useState('');
@@ -33,7 +33,7 @@ function PublishedDetails({ venue }: { venue: PublishedVenue }) {
             <span>{slot.remaining} {slot.remaining === 1 ? 'table' : 'tables'} available · {slot.minGuests}–{slot.maxGuests} guests · {slot.duration} min</span>
             <span>{slot.terms}</span>
             <span>Offer closes {slot.deadlineHours} hours before the visit.</span>
-            {slot.remaining > 0 ? <a className="button primary" href={`#/book/${venue.id}/${encodeURIComponent(slot.id)}`}>Book a table</a> : <span>Fully booked</span>}
+            {slot.remaining > 0 ? <a className="button primary" href={`#/book/${venue.id}/${encodeURIComponent(slot.id)}${impressionId ? `/${impressionId}` : ''}`}>Book a table</a> : <span>Fully booked</span>}
           </li>)}</ul>
         </> : <p>No open offers right now.</p>}
       </section>
@@ -48,7 +48,7 @@ function PublishedDetails({ venue }: { venue: PublishedVenue }) {
   </section>;
 }
 
-function LiveBookingForm({ venue, slot, account }: { venue: PublishedVenue; slot: PublishedSlot; account: GuestAccount }) {
+function LiveBookingForm({ venue, slot, account, impressionId }: { venue: PublishedVenue; slot: PublishedSlot; account: GuestAccount; impressionId?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const attempt = useRef<{ fingerprint: string; id: string }>(undefined);
@@ -65,7 +65,7 @@ function LiveBookingForm({ venue, slot, account }: { venue: PublishedVenue; slot
     }
     const guests = Number(fields.get('guests'));
     const { date, time, duration, discount, terms } = slot;
-    const data = { venueId: venue.id, slotId: slot.id, name, phone, guests, offer: { date, time, duration, discount, terms } };
+    const data = { venueId: venue.id, slotId: slot.id, name, phone, guests, impressionId, offer: { date, time, duration, discount, terms } };
     const fingerprint = JSON.stringify(data);
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID() };
     const route = location.hash;
@@ -82,7 +82,7 @@ function LiveBookingForm({ venue, slot, account }: { venue: PublishedVenue; slot
   }
 
   return <section className="account-panel">
-    <a className="back" href={`#/cafe/${venue.id}`}><ArrowLeft size={18} aria-hidden="true" />Back to {venue.name}</a>
+    <a className="back" href={`#/cafe/${venue.id}${impressionId ? `/${impressionId}` : ''}`}><ArrowLeft size={18} aria-hidden="true" />Back to {venue.name}</a>
     <h1>Book a table</h1>
     <p>{venue.name} · {formatDate(slot.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · {slot.time} · {slot.discount}% off</p>
     <p className="terms">{slot.terms} Pay at the venue.</p>
@@ -98,13 +98,14 @@ function LiveBookingForm({ venue, slot, account }: { venue: PublishedVenue; slot
   </section>;
 }
 
-export function PublishedCatalog({ page, venueId, slotPath, account }: { page: string; venueId?: string; slotPath?: string; account?: GuestAccount }) {
+export function PublishedCatalog({ page, venueId, slotPath, account, impressionId }: { page: string; venueId?: string; slotPath?: string; account?: GuestAccount; impressionId?: string }) {
   const [query, setQuery] = useState('');
   const [venues, setVenues] = useState<PublishedVenue[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const guestId = account && 'id' in account ? account.id : '';
   const [recommendations, setRecommendations] = useState<Recommendations & { guestId: string }>();
+  const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const request = new AbortController();
     readVenues(request.signal).then(setVenues).catch(() => { if (!request.signal.aborted) setFailed(true); });
@@ -113,11 +114,25 @@ export function PublishedCatalog({ page, venueId, slotPath, account }: { page: s
   useEffect(() => {
     if (page) return;
     const request = new AbortController();
-    readRecommendations(request.signal).then((result) => {
+    readRecommendations(request.signal, Boolean(guestId)).then((result) => {
       if (!request.signal.aborted) setRecommendations({ guestId, ...result });
     }).catch(() => {});
     return () => request.abort();
   }, [page, attempt, guestId]);
+  useEffect(() => {
+    if (page || !guestId || recommendations?.guestId !== guestId || !grid.current || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.impressionId;
+        if (id && entry.isIntersecting && entry.intersectionRatio >= 0.5 && document.visibilityState === 'visible') {
+          observer.unobserve(entry.target);
+          void recordImpression(id).catch(() => {});
+        }
+      }
+    }, { threshold: 0.5 });
+    grid.current.querySelectorAll('[data-impression-id]').forEach((card) => observer.observe(card));
+    return () => observer.disconnect();
+  }, [page, guestId, recommendations, venues]);
   const openedVenue = page === 'cafe' && guestId ? venues?.find((venue) => venue.id === venueId)?.id : undefined;
   useEffect(() => {
     if (openedVenue) trackVenueClick(openedVenue);
@@ -132,9 +147,9 @@ export function PublishedCatalog({ page, venueId, slotPath, account }: { page: s
   if (page === 'cafe' || page === 'book') {
     const venue = venues.find((item) => item.id === venueId);
     if (!venue) return <section className="inner"><h1>Venue not found</h1><a className="back" href="#/explore">Explore cafés</a></section>;
-    if (page === 'cafe') return <PublishedDetails venue={venue} />;
+    if (page === 'cafe') return <PublishedDetails venue={venue} impressionId={impressionId} />;
     const slot = venue.slots.find((item) => encodeURIComponent(item.id) === slotPath);
-    return slot && account ? <LiveBookingForm venue={venue} slot={slot} account={account} /> : <section className="inner"><h1>Slot unavailable</h1><a className="back" href={`#/cafe/${venue.id}`}>Back to {venue.name}</a></section>;
+    return slot && account ? <LiveBookingForm venue={venue} slot={slot} account={account} impressionId={impressionId} /> : <section className="inner"><h1>Slot unavailable</h1><a className="back" href={`#/cafe/${venue.id}`}>Back to {venue.name}</a></section>;
   }
   const ranked = recommendations?.guestId === guestId ? recommendations : undefined;
   const recommendedDiscounts = new Map(ranked?.items.map((item) => [item.venue_id, item.discount]));
@@ -154,9 +169,10 @@ export function PublishedCatalog({ page, venueId, slotPath, account }: { page: s
       {page ? <><h1 id="live-catalog">Explore cafés</h1><label className="search"><Search size={19} aria-hidden="true" /><input type="search" aria-label="Search cafés" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search cafés…" /></label></>
         : <><h2 id="live-catalog">{heading}</h2><a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a></>}
     </div>
-    {matching.length ? <div className="card-grid">{matching.map((venue) => {
+    {matching.length ? <div className="card-grid" ref={grid}>{matching.map((venue) => {
       const discount = recommendedDiscounts.get(venue.id) ?? Math.max(0, ...venue.slots.filter((slot) => slot.remaining > 0).map((slot) => slot.discount));
-      return <article className="venue-card" key={venue.id}><a className="card-link" href={`#/cafe/${venue.id}`} aria-label={`View ${venue.name}`}>
+      const shownId = ranked?.items.find((item) => item.venue_id === venue.id)?.impression_id;
+      return <article className="venue-card" key={venue.id} data-impression-id={shownId}><a className="card-link" href={`#/cafe/${venue.id}${shownId ? `/${shownId}` : ''}`} onClick={shownId ? () => { void recordImpression(shownId).catch(() => {}); } : undefined} aria-label={`View ${venue.name}`}>
         <div className="card-image"><div className="live-venue-cover" aria-hidden="true"><Store size={44} /></div>{discount > 0 && <span className="discount-pill">Up to {discount}% off</span>}</div>
         <div className="card-body"><div><p className="venue-meta">{venue.address}</p><h3>{venue.name}</h3></div><span className="card-arrow"><ArrowRight size={20} aria-hidden="true" /></span></div>
       </a></article>;

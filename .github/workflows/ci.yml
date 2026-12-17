@@ -111,6 +111,9 @@ jobs:
           done
           curl --fail --silent --show-error --max-time 15 https://earlyvo.org/api/v1/recommendations |
             jq -e '(.cold_start == true) and (.items | type == "array")' >/dev/null
+          status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            --request POST https://earlyvo.org/api/v1/recommendations/serve)
+          test "$status" = 403
 
       - name: Publish the verified build
         env:

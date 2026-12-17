@@ -1,0 +1,23 @@
+{
+  "version": "bootstrap-v1",
+  "source": "bootstrap",
+  "features": [
+    "affinity",
+    "discount",
+    "popularity",
+    "urgency"
+  ],
+  "weights": [
+    1.343885067884012,
+    0.7576194750592309,
+    0.26641410605392435,
+    -0.17095712006475616
+  ],
+  "intercept": -2.1138769537016966,
+  "metrics": {
+    "train_rows": 2400,
+    "validation_rows": 600,
+    "validation_auc": 0.7442,
+    "rules_auc": 0.742583
+  }
+}

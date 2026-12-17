@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: postgresql://earlyvo:earlyvo-local-only@db:5432/earlyvo
       EARLYVO_SECURE_COOKIES: "false"
+      EARLYVO_RECOMMENDATION_MODEL: /app/earlyvo_api/bootstrap_ranker.json
     depends_on:
       db:
         condition: service_healthy

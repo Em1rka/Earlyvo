@@ -197,6 +197,7 @@ def create_app(dsn: str | None = None, *, secure_cookies: bool | None = None) ->
     def health(request: Request):
         with request.app.state.pool.connection() as connection:
             connection.execute('SELECT 1 FROM bookings LIMIT 1')
+            connection.execute('SELECT 1 FROM recommendation_impressions LIMIT 1')
         return {'status': 'ok'}
 
     def partner_identity(request: Request) -> UUID:

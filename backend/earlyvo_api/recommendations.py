@@ -1,17 +1,18 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from .catalog import BISHKEK, catalog_rows, open_slots
+from .recommendation_model import ATTRIBUTION_HOURS, BASELINE_WEIGHTS, load_model
 
 HISTORY_DAYS = 90
 HALF_LIFE_DAYS = 7
 
 
-def rank_venues(rows, signals, popularity, booked_slots, now, limit):
+def rank_venues(rows, signals, popularity, booked_slots, now, limit, model=None):
     interests = Counter()
     for category, occurred_at, weight in signals:
         age_days = max(0, (now - occurred_at).total_seconds() / 86400)
@@ -32,27 +33,26 @@ def rank_venues(rows, signals, popularity, booked_slots, now, limit):
         category = row['profile'].get('category') or 'restaurant'
         affinity = interests[category] / top_interest
         hours_left = (offer.cutoff - now).total_seconds() / 3600
-        urgency = 1 - min(hours_left / 48, 1)
-        score = (0.55 * affinity + 0.20 * offer.discount / 100
-                 + 0.15 * popularity.get(row['id'], 0) / top_popularity + 0.10 * urgency)
-        scores.append((row['id'], category, score, offer.discount))
+        urgency = 1.0 - min(hours_left / 48, 1.0)
+        features = (affinity, offer.discount / 100, popularity.get(row['id'], 0) / top_popularity, urgency)
+        score = model.score(features) if model else sum(weight * value for weight, value in zip(BASELINE_WEIGHTS, features))
+        scores.append((row['id'], category, score, offer.discount, features))
 
     seen = Counter()
     items = []
     while scores and len(items) < limit:
         index = max(range(len(scores)), key=lambda i: scores[i][2] * 0.75 ** seen[scores[i][1]])
-        venue_id, category, _, discount = scores.pop(index)
+        venue_id, category, _, discount, features = scores.pop(index)
         seen[category] += 1
-        items.append({'venue_id': venue_id, 'discount': discount})
+        items.append({'venue_id': venue_id, 'discount': discount, 'features': features})
     return {'cold_start': not interests, 'items': items}
 
 
 def recommendations_router(optional_guest, guest_identity, request_guard):
     router = APIRouter(prefix='/api/v1', tags=['Recommendations'])
+    model = load_model()
 
-    @router.get('/recommendations')
-    def recommendations(request: Request, response: Response, guest_id: Annotated[UUID | None, Depends(optional_guest)],
-                        limit: Annotated[int, Query(ge=1, le=20)] = 6):
+    def feed(request, response, guest_id, limit, track=False):
         response.headers['Cache-Control'] = 'private, no-store'
         now = datetime.now(timezone.utc)
         since = now - timedelta(days=HISTORY_DAYS)
@@ -87,7 +87,36 @@ def recommendations_router(optional_guest, guest_identity, request_guard):
                 ''', (since,)).fetchall()
             }
             rows = catalog_rows(connection)
-        return rank_venues(rows, signals, popularity, booked_slots, now, limit)
+            result = rank_venues(rows, signals, popularity, booked_slots, now, limit, model)
+            for position, item in enumerate(result['items'], start=1):
+                features = item.pop('features')
+                if track:
+                    impression_id = uuid4()
+                    connection.execute('''
+                        INSERT INTO recommendation_impressions (id, guest_id, venue_id, position, features, model_version)
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                    ''', (impression_id, guest_id, item['venue_id'], position, list(features), model.version if model else 'rules-v1'))
+                    item['impression_id'] = impression_id
+        return result
+
+    @router.get('/recommendations')
+    def recommendations(request: Request, response: Response, guest_id: Annotated[UUID | None, Depends(optional_guest)],
+                        limit: Annotated[int, Query(ge=1, le=20)] = 6):
+        return feed(request, response, guest_id, limit)
+
+    @router.post('/recommendations/serve', dependencies=[Depends(request_guard)])
+    def serve(request: Request, response: Response, guest_id: Annotated[UUID, Depends(guest_identity)]):
+        return feed(request, response, guest_id, 6, track=True)
+
+    @router.post('/recommendations/impressions/{impression_id}/shown', status_code=204, dependencies=[Depends(request_guard)])
+    def record_shown(impression_id: UUID, request: Request, guest_id: Annotated[UUID, Depends(guest_identity)]):
+        with request.app.state.pool.connection() as connection:
+            updated = connection.execute('''
+                UPDATE recommendation_impressions SET shown_at = COALESCE(shown_at, now())
+                WHERE id = %s AND guest_id = %s AND served_at >= now() - make_interval(hours => %s)
+            ''', (impression_id, guest_id, ATTRIBUTION_HOURS))
+            if updated.rowcount == 0:
+                raise HTTPException(404, 'impression_not_found')
 
     @router.post('/recommendations/clicks/{venue_id}', status_code=204, dependencies=[Depends(request_guard)])
     def click(venue_id: UUID, request: Request, guest_id: Annotated[UUID, Depends(guest_identity)]):

@@ -241,6 +241,8 @@ function App() {
   const [bookingResult, setBookingResult] = useState<{ scope: string; rows?: Booking[]; error?: string }>();
   const [bookingAttempt, setBookingAttempt] = useState(0);
   const [, page, id, time, date] = route.split('/');
+  const impression = page === 'cafe' ? time : date;
+  const impressionId = impression && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(impression) ? impression : undefined;
   const venue = venues.find((item) => item.id === id);
   const account: GuestAccount | undefined = usesGuestApi
     ? guest ? accounts.find((item) => 'id' in item && item.id === guest.id) ?? guest : undefined
@@ -352,7 +354,7 @@ function App() {
 
   let screen;
   if (!page) screen = <Home live={usesGuestApi} account={account} />;
-  else if (usesGuestApi && (page === 'explore' || page === 'cafe')) screen = <PublishedCatalog key={route} page={page} venueId={id} account={account} />;
+  else if (usesGuestApi && (page === 'explore' || page === 'cafe')) screen = <PublishedCatalog key={route} page={page} venueId={id} account={account} impressionId={impressionId} />;
   else if (page === 'explore') screen = <SearchCatalog />;
   else if (page === 'cafe' && venue) screen = <VenueDetails key={venue.id} venue={venue} bookings={bookings} />;
   else if ((checking || checkError) && ['profile', 'login', 'register', 'book', 'bookings', 'confirmed'].includes(page)) screen = <section className="account-panel">
@@ -365,7 +367,7 @@ function App() {
   else if (page === 'profile' || ((page === 'login' || page === 'register') && account)) screen = <Profile account={account} onSave={saveProfile} onSignOut={signOut} />;
   else if (page === 'login' || page === 'register') screen = <AccountForm key={route} accounts={accounts} initialMode={page} onSignIn={signIn} />;
   else if (usesGuestApi && page === 'book') screen = account
-    ? <PublishedCatalog key={route} page={page} venueId={id} slotPath={time} account={account} />
+    ? <PublishedCatalog key={route} page={page} venueId={id} slotPath={time} account={account} impressionId={impressionId} />
     : <AccountForm key={route} accounts={accounts} initialMode="register" context="Sign in or create an account to book this table." onSignIn={signIn} />;
   else if (!usesGuestApi && page === 'book' && venue) screen = account
     ? <BookingForm key={route} venue={venue} initialTime={time} initialDate={date} account={account} bookings={bookings} onBook={book} />

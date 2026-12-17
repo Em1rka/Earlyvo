@@ -2,7 +2,7 @@ import type { Booking } from './booking';
 import type { BookingStatus, Slot, VenueBooking } from './partner/demo';
 
 type Offer = Pick<Slot, 'date' | 'time' | 'duration' | 'discount' | 'terms'>;
-export type Reservation = { venueId: string; slotId: string; requestId: string; name: string; phone: string; guests: number; offer: Offer };
+export type Reservation = { venueId: string; slotId: string; requestId: string; name: string; phone: string; guests: number; offer: Offer; impressionId?: string };
 
 const guestPath = '/api/v1/guests/bookings';
 const partnerPath = '/api/v1/partners/bookings';
