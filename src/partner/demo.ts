@@ -15,8 +15,6 @@ export type VenueBooking = {
 export type PartnerDemo = { profile: VenueProfile; menu: MenuItem[]; slots: Slot[]; bookings: VenueBooking[] };
 
 export const statusLabel: Record<BookingStatus, string> = { confirmed: 'Подтверждена', arrived: 'Гость пришёл', noShow: 'Неявка', cancelled: 'Отменена' };
-export const som = new Intl.NumberFormat('ru', { style: 'currency', currency: 'KGS', maximumFractionDigits: 0 });
-const dateFormat = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 export function visitDate(offset = 0) {
@@ -25,7 +23,6 @@ export function visitDate(offset = 0) {
   return date.toISOString().slice(0, 10);
 }
 
-export const dateLabel = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
 const visitInstant = (date: string, time: string) => Date.parse(`${date}T${time}:00+06:00`);
 
 export function allowedStatuses(booking: VenueBooking, now = Date.now()): BookingStatus[] {

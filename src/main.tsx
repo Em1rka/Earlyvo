@@ -1,3 +1,4 @@
+import { LanguagePicker, PreferencesProvider, usePreferences } from './preferences';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleUserRound, Clock3, Coffee, Croissant, House, MapPin, Search, Users, Utensils } from 'lucide-react';
 import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,7 +13,7 @@ import { PublishedCatalog } from './catalog';
 import { guestApi, usesGuestApi, type AuthIdentity } from './auth-api';
 import { guestBookingsApi } from './booking-api';
 import { BookingCalendar, BookingFacts } from './booking-calendar';
-import { bookingDates, bookingStatusLabels, bookingVenue, canCancel, categories, discountTerms, formatDate, slotsFor, venues, type Booking, type Category, type Venue } from './booking';
+import { bookingDates, bookingStatusLabels, bookingVenue, canCancel, categories, discountTerms, slotsFor, venues, type Booking, type Category, type Venue } from './booking';
 import { isValidPhone, readSession, writeSession, type ProfileDetails } from './demo-session';
 import './styles.css';
 
@@ -38,12 +39,13 @@ function VenuePhoto({ venue }: { venue: Venue }) {
 }
 
 function VenueCard({ venue }: { venue: Venue }) {
+  const { t } = usePreferences();
   return (
     <article className="venue-card">
-      <a className="card-link" href={`#/cafe/${venue.id}`} aria-label={`View ${venue.name}`}>
-        <div className="card-image"><VenuePhoto venue={venue} /><span className="discount-pill">Up to {venue.discount}% off</span></div>
+      <a className="card-link" href={`#/cafe/${venue.id}`} aria-label={t('View {name}', { name: venue.name })}>
+        <div className="card-image"><VenuePhoto venue={venue} /><span className="discount-pill">{t('Up to {discount}% off', { discount: venue.discount })}</span></div>
         <div className="card-body">
-          <div><p className="venue-meta">{venue.category} · {venue.area}</p><h3>{venue.name}</h3></div>
+          <div><p className="venue-meta">{t(venue.category)} · {t(venue.area)}</p><h3>{venue.name}</h3></div>
           <span className="card-arrow"><ArrowRight size={20} /></span>
         </div>
       </a>
@@ -56,20 +58,21 @@ function VenueGrid({ items }: { items: readonly Venue[] }) {
 }
 
 function Home({ live = false, account }: { live?: boolean; account?: GuestAccount }) {
+  const { t } = usePreferences();
   return (
     <>
       <section className="hero">
         <div className="hero-copy">
-          <h1>Book early,<br /><em>pay less.</em></h1>
-          <p>Book a table in advance and save at cafés and restaurants around Bishkek.</p>
-          <a className="button primary" href="#/explore">Explore cafés <ArrowRight size={18} aria-hidden="true" /></a>
+          <h1>{t('Book early,')}<br /><em>{t('pay less.')}</em></h1>
+          <p>{t('Book a table in advance and save at cafés and restaurants around Bishkek.')}</p>
+          <a className="button primary" href="#/explore">{t('Explore cafés') + ' '}<ArrowRight size={18} aria-hidden="true" /></a>
         </div>
         <div className="hero-art" aria-hidden="true"><img src={promotion} width={358} height={156} alt="" /></div>
       </section>
       {live ? <PublishedCatalog page="" account={account} /> : <section className="catalog" aria-labelledby="catalog-title">
         <div className="catalog-heading">
-          <h2 id="catalog-title">Popular cafés</h2>
-          <a className="catalog-link" href="#/explore">See all cafés <ArrowRight size={17} aria-hidden="true" /></a>
+          <h2 id="catalog-title">{t('Popular cafés')}</h2>
+          <a className="catalog-link" href="#/explore">{t('See all cafés') + ' '}<ArrowRight size={17} aria-hidden="true" /></a>
         </div>
         <VenueGrid items={popularVenues} />
       </section>}
@@ -78,30 +81,32 @@ function Home({ live = false, account }: { live?: boolean; account?: GuestAccoun
 }
 
 function SearchCatalog() {
+  const { t } = usePreferences();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<Category>();
   const terms = query.trim().toLowerCase();
-  const visible = venues.filter((venue) => (!category || venue.category === category) && `${venue.name} ${venue.category} ${venue.area}`.toLowerCase().includes(terms));
+  const visible = venues.filter((venue) => (!category || venue.category === category) && `${venue.name} ${venue.category} ${venue.area} ${t(venue.category)} ${t(venue.area)}`.toLowerCase().includes(terms));
 
   return (
     <section className="catalog" aria-labelledby="catalog-title">
       <div className="catalog-heading">
-        <h1 id="catalog-title">Explore cafés</h1>
-        <label className="search"><Search size={19} aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search cafés…" aria-label="Search cafés" /></label>
+        <h1 id="catalog-title">{t('Explore cafés')}</h1>
+        <label className="search"><Search size={19} aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Search cafés…')} aria-label={t('Search cafés')} /></label>
       </div>
-      <div className="filters" role="group" aria-label="Café categories">
-        <button className="filter" aria-pressed={!category} onClick={() => setCategory(undefined)}>All cafés</button>
+      <div className="filters" role="group" aria-label={t('Café categories')}>
+        <button className="filter" aria-pressed={!category} onClick={() => setCategory(undefined)}>{t('All cafés')}</button>
         {categories.map((item) => {
           const Icon = categoryIcons[item];
-          return <button key={item} className="filter" aria-pressed={category === item} onClick={() => setCategory(category === item ? undefined : item)}><Icon size={18} aria-hidden="true" />{item}</button>;
+          return <button key={item} className="filter" aria-pressed={category === item} onClick={() => setCategory(category === item ? undefined : item)}><Icon size={18} aria-hidden="true" />{t(item)}</button>;
         })}
       </div>
-      {visible.length ? <VenueGrid items={visible} /> : <p role="status" className="empty">No cafés found. Try a different search or category.</p>}
+      {visible.length ? <VenueGrid items={visible} /> : <p role="status" className="empty">{t('No cafés found. Try a different search or category.')}</p>}
     </section>
   );
 }
 
 function VenueDetails({ venue, bookings }: { venue: Venue; bookings: Booking[] }) {
+  const { t, formatDate, countLabel } = usePreferences();
   const dates = bookingDates();
   const [date, setDate] = useState(dates[0]);
   const [time, setTime] = useState('');
@@ -110,29 +115,30 @@ function VenueDetails({ venue, bookings }: { venue: Venue; bookings: Booking[] }
 
   return (
     <section className="inner">
-      <a className="back" href="#/explore"><ArrowLeft size={18} /> Explore cafés</a>
+      <a className="back" href="#/explore"><ArrowLeft size={18} />{' ' + t('Explore cafés')}</a>
       <div className="venue-layout">
         <div className="details-image"><VenuePhoto venue={venue} /></div>
         <div className="venue-copy">
-          <p className="venue-meta">{venue.category} · {venue.area}</p>
+          <p className="venue-meta">{t(venue.category)} · {t(venue.area)}</p>
           <h1>{venue.name}</h1>
-          <p>{venue.description}</p>
-          <ul className="facts"><li><MapPin size={18} />{venue.address}, Bishkek</li><li><Clock3 size={18} />{venue.hours}</li></ul>
-          <h2>Early booking offers</h2>
-          <label className="field offer-date">Visit date<select value={date} onChange={(event) => setDate(event.target.value)}>{dates.map((day) => <option value={day} key={day}>{formatDate(day, { weekday: 'short', day: 'numeric', month: 'long' })}</option>)}</select></label>
-          <div className="choices offer-times" role="group" aria-label="Available times">
-            {slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={selected?.time === slot.time} onClick={() => setTime(slot.time)}><strong>{slot.time}</strong><span>{slot.discount}% off</span><small>{slot.remaining ? `${slot.remaining} ${slot.remaining === 1 ? 'table' : 'tables'} left` : 'Sold out'}</small></button>)}
+          <p>{t(venue.description)}</p>
+          <ul className="facts"><li><MapPin size={18} />{t(venue.address)}{t(', Bishkek')}</li><li><Clock3 size={18} />{venue.hours}</li></ul>
+          <h2>{t('Early booking offers')}</h2>
+          <label className="field offer-date">{t('Visit date')}<select value={date} onChange={(event) => setDate(event.target.value)}>{dates.map((day) => <option value={day} key={day}>{formatDate(day, { weekday: 'short', day: 'numeric', month: 'long' })}</option>)}</select></label>
+          <div className="choices offer-times" role="group" aria-label={t('Available times')}>
+            {slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={selected?.time === slot.time} onClick={() => setTime(slot.time)}><strong>{slot.time}</strong><span>{t('{discount}% off', { discount: slot.discount })}</span><small>{slot.remaining ? countLabel(slot.remaining, 'tablesLeft') : t('Sold out')}</small></button>)}
           </div>
-          <p className="terms">{discountTerms}</p>
-          {selected ? <a className="button primary book-table" href={`#/book/${venue.id}/${selected.time}/${date}`}>Book a table <ArrowRight size={18} /></a> : <p className="terms" role="status">No tables left for this date. Choose another date.</p>}
+          <p className="terms">{t(discountTerms)}</p>
+          {selected ? <a className="button primary book-table" href={`#/book/${venue.id}/${selected.time}/${date}`}>{t('Book a table') + ' '}<ArrowRight size={18} /></a> : <p className="terms" role="status">{t('No tables left for this date. Choose another date.')}</p>}
         </div>
       </div>
-      <div className="menu"><h2>Menu highlights</h2><ul>{venue.menu.map((item) => <li key={item}>{item}</li>)}</ul></div>
+      <div className="menu"><h2>{t('Menu highlights')}</h2><ul>{venue.menu.map((item) => <li key={item}>{t(item)}</li>)}</ul></div>
     </section>
   );
 }
 
 function BookingForm({ venue, initialTime, initialDate, account, bookings, onBook }: { venue: Venue; initialTime?: string; initialDate?: string; account: GuestAccount; bookings: Booking[]; onBook: (booking: Booking) => string | undefined }) {
+  const { t, formatDate, countLabel } = usePreferences();
   const dates = bookingDates();
   const [date, setDate] = useState(initialDate && dates.includes(initialDate) ? initialDate : dates[0]);
   const slots = slotsFor(venue, date, bookings);
@@ -157,29 +163,29 @@ function BookingForm({ venue, initialTime, initialDate, account, bookings, onBoo
   return (
     <section className="inner">
       <a className="back" href={`#/cafe/${venue.id}`}><ArrowLeft size={18} /> {venue.name}</a>
-      <h1>Book a table</h1>
+      <h1>{t('Book a table')}</h1>
       <form className="booking-layout" onSubmit={submit} onChange={() => setError('')}>
         <div className="booking-fields">
           <fieldset>
-            <legend>Select a date</legend>
+            <legend>{t('Select a date')}</legend>
             <div className="choices dates">{dates.slice(0, 5).map((day) => <button type="button" className="choice" key={day} aria-pressed={day === date} aria-label={formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => { setDate(day); setError(''); }}><span>{formatDate(day, { weekday: 'short' })}</span><strong>{formatDate(day, { day: 'numeric' })}</strong><span>{formatDate(day, { month: 'short' })}</span></button>)}</div>
-            <label className="field booking-date-field">Choose another date<input type="date" value={date} min={dates[0]} max={dates[dates.length - 1]} onChange={(event) => { if (dates.includes(event.target.value)) setDate(event.target.value); }} required /></label>
+            <label className="field booking-date-field">{t('Choose another date')}<input type="date" value={date} min={dates[0]} max={dates[dates.length - 1]} onChange={(event) => { if (dates.includes(event.target.value)) setDate(event.target.value); }} required /></label>
           </fieldset>
-          <fieldset><legend>Select a time</legend><div className="choices">{slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={slot.time === time} onClick={() => { setTime(slot.time); setError(''); }}><strong>{slot.time}</strong><span>{slot.discount}% off</span>{!slot.remaining && <small>Sold out</small>}</button>)}</div></fieldset>
-          <label className="field guest-count">Number of guests<select value={guests} onChange={(event) => setGuests(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((count) => <option key={count} value={count}>{count} {count === 1 ? 'guest' : 'guests'}</option>)}</select></label>
+          <fieldset><legend>{t('Select a time')}</legend><div className="choices">{slots.map((slot) => <button type="button" className="choice" key={slot.time} disabled={!slot.remaining} aria-pressed={slot.time === time} onClick={() => { setTime(slot.time); setError(''); }}><strong>{slot.time}</strong><span>{t('{discount}% off', { discount: slot.discount })}</span>{!slot.remaining && <small>{t('Sold out')}</small>}</button>)}</div></fieldset>
+          <label className="field guest-count">{t('Number of guests')}<select value={guests} onChange={(event) => setGuests(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((count) => <option key={count} value={count}>{countLabel(count, 'guest')}</option>)}</select></label>
           <div className="contact-fields">
-            <label className="field">Your name<input name="name" autoComplete="name" defaultValue={[account.name, account.lastName].filter(Boolean).join(' ')} maxLength={161} required /></label>
-            <label className="field">Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={30} defaultValue={account.phone} placeholder="+996" required /></label>
+            <label className="field">{t('Your name')}<input name="name" autoComplete="name" defaultValue={[account.name, account.lastName].filter(Boolean).join(' ')} maxLength={161} required /></label>
+            <label className="field">{t('Phone number')}<input name="phone" type="tel" autoComplete="tel" maxLength={30} defaultValue={account.phone} placeholder="+996" required /></label>
           </div>
         </div>
-        <aside className="booking-summary" aria-label="Booking summary">
-          <h2>{venue.name}</h2><ul className="facts"><li><MapPin size={18} />{venue.address}, Bishkek</li><li><CalendarDays size={18} />{formatDate(date, { weekday: 'short', day: 'numeric', month: 'long' })} · {time}</li><li><Users size={18} />{guests} {guests === 1 ? 'guest' : 'guests'}</li></ul>
-          <div className="your-discount"><span>Your discount</span><strong>{discount}% off</strong></div>
-          <p className="terms">{discountTerms}</p>
-          <p className="terms">Demo booking. Your contact details stay on this form.</p>
-          {!selected.remaining && <p className="error" role="status">No tables left at this time. Choose another slot.</p>}
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="button primary" type="submit" disabled={!selected.remaining}>Confirm booking <ArrowRight size={18} /></button>
+        <aside className="booking-summary" aria-label={t('Booking summary')}>
+          <h2>{venue.name}</h2><ul className="facts"><li><MapPin size={18} />{t(venue.address)}{t(', Bishkek')}</li><li><CalendarDays size={18} />{formatDate(date, { weekday: 'short', day: 'numeric', month: 'long' })} · {time}</li><li><Users size={18} />{countLabel(guests, 'guest')}</li></ul>
+          <div className="your-discount"><span>{t('Your discount')}</span><strong>{t('{discount}% off', { discount })}</strong></div>
+          <p className="terms">{t(discountTerms)}</p>
+          <p className="terms">{t('Demo booking. Your contact details stay on this form.')}</p>
+          {!selected.remaining && <p className="error" role="status">{t('No tables left at this time. Choose another slot.')}</p>}
+          {error && <p className="error" role="alert">{t(error)}</p>}
+          <button className="button primary" type="submit" disabled={!selected.remaining}>{t('Confirm booking') + ' '}<ArrowRight size={18} /></button>
         </aside>
       </form>
     </section>
@@ -187,40 +193,42 @@ function BookingForm({ venue, initialTime, initialDate, account, bookings, onBoo
 }
 
 function Confirmation({ booking }: { booking: Booking }) {
+  const { t } = usePreferences();
   const venue = bookingVenue(booking);
   return (
     <section className="confirmation">
       <span className="confirmation-icon"><Check size={36} /></span>
-      <h1>{booking.status === 'confirmed' ? 'Booking confirmed!' : `Booking · ${bookingStatusLabels[booking.status]}`}</h1>
-      <p>{venue?.name} · {venue?.address}, Bishkek</p>
-      <p className="venue-meta">Booking reference {booking.id}</p>
+      <h1>{booking.status === 'confirmed' ? t('Booking confirmed!') : t('Booking · {status}', { status: t(bookingStatusLabels[booking.status]) })}</h1>
+      <p>{venue?.name} · {venue?.address && (booking.venueName ? venue.address : t(venue.address))}{t(', Bishkek')}</p>
+      <p className="venue-meta">{t('Booking reference') + ' '}{booking.id}</p>
       <BookingFacts booking={booking} />
-      {booking.status === 'confirmed' && <p className="terms">{booking.terms ? `${booking.terms} Pay at the venue.` : discountTerms}</p>}
-      <a className="button primary" href={`#/bookings/${booking.id}`}>View my bookings <ArrowRight size={18} /></a>
+      {booking.status === 'confirmed' && <p className="terms">{booking.terms ? `${booking.terms} ${t('Pay at the venue.')}` : t(discountTerms)}</p>}
+      <a className="button primary" href={`#/bookings/${booking.id}`}>{t('View my bookings') + ' '}<ArrowRight size={18} /></a>
     </section>
   );
 }
 
 function SiteFooter({ signedIn }: { signedIn: boolean }) {
+  const { t } = usePreferences();
   return (
     <footer className="footer">
       <div className="shell footer-grid">
         <div className="footer-brand">
-          <a className="wordmark" href="#/" aria-label="Earlyvo home"><img src={logo} alt="Earlyvo" /></a>
-          <p>Book early, pay less.</p>
-          <span><MapPin size={16} />Bishkek, Kyrgyzstan</span>
+          <a className="wordmark" href="#/" aria-label={t('Earlyvo home')}><img src={logo} alt="Earlyvo" /></a>
+          <p>{t('Book early, pay less.')}</p>
+          <span><MapPin size={16} />{t('Bishkek, Kyrgyzstan')}</span>
         </div>
-        <nav aria-label="Explore Earlyvo">
-          <h2>Explore</h2>
-          <a href="#/">Home</a>
-          <a href="#/explore">Search cafés</a>
-          {signedIn && <a href="#/bookings">My bookings</a>}
-          <a href="#/profile">Profile</a>
+        <nav aria-label={t('Explore Earlyvo')}>
+          <h2>{t('Explore')}</h2>
+          <a href="#/">{t('Home')}</a>
+          <a href="#/explore">{t('Search cafés')}</a>
+          {signedIn && <a href="#/bookings">{t('My bookings')}</a>}
+          <a href="#/profile">{t('Profile')}</a>
         </nav>
-        <nav aria-label="Earlyvo information">
-          <h2>Information</h2>
-          {footerPages.map(({ id, title }) => <a key={id} href={`#/${id}`}>{title}</a>)}
-          <a href="https://partner.earlyvo.org/">Partner portal</a>
+        <nav aria-label={t('Earlyvo information')}>
+          <h2>{t('Information')}</h2>
+          {footerPages.map(({ id, title }) => <a key={id} href={`#/${id}`}>{t(title)}</a>)}
+          <a href="https://partner.earlyvo.org/">{t('Partner portal')}</a>
         </nav>
       </div>
       <div className="shell footer-bottom">© {new Date().getFullYear()} Earlyvo</div>
@@ -229,6 +237,7 @@ function SiteFooter({ signedIn }: { signedIn: boolean }) {
 }
 
 function App() {
+  const { t } = usePreferences();
   const [route, setRoute] = useState(location.hash);
   const [intro, setIntro] = useState(() => !readSession(introKey, false));
   const [bookings, setBookings] = useState(() => usesGuestApi ? [] : readSession<Booking[]>(bookingStorageKey, []));
@@ -358,48 +367,48 @@ function App() {
   else if (page === 'explore') screen = <SearchCatalog />;
   else if (page === 'cafe' && venue) screen = <VenueDetails key={venue.id} venue={venue} bookings={bookings} />;
   else if ((checking || checkError) && ['profile', 'login', 'register', 'book', 'bookings', 'confirmed'].includes(page)) screen = <section className="account-panel">
-    <h1>My account</h1>
-    {checking ? <p role="status">Checking your session…</p> : <>
-      <p className="error" role="alert">{checkError}</p>
-      <button type="button" className="button primary" onClick={() => { setCheckError(''); setChecking(true); setCheckingAttempt((value) => value + 1); }}>Try again</button>
+    <h1>{t('My account')}</h1>
+    {checking ? <p role="status">{t('Checking your session…')}</p> : <>
+      <p className="error" role="alert">{t(checkError)}</p>
+      <button type="button" className="button primary" onClick={() => { setCheckError(''); setChecking(true); setCheckingAttempt((value) => value + 1); }}>{t('Try again')}</button>
     </>}
   </section>;
   else if (page === 'profile' || ((page === 'login' || page === 'register') && account)) screen = <Profile account={account} onSave={saveProfile} onSignOut={signOut} />;
   else if (page === 'login' || page === 'register') screen = <AccountForm key={route} accounts={accounts} initialMode={page} onSignIn={signIn} />;
   else if (usesGuestApi && page === 'book') screen = account
     ? <PublishedCatalog key={route} page={page} venueId={id} slotPath={time} account={account} impressionId={impressionId} />
-    : <AccountForm key={route} accounts={accounts} initialMode="register" context="Sign in or create an account to book this table." onSignIn={signIn} />;
+    : <AccountForm key={route} accounts={accounts} initialMode="register" context={t('Sign in or create an account to book this table.')} onSignIn={signIn} />;
   else if (!usesGuestApi && page === 'book' && venue) screen = account
     ? <BookingForm key={route} venue={venue} initialTime={time} initialDate={date} account={account} bookings={bookings} onBook={book} />
-    : <AccountForm key={route} accounts={accounts} initialMode="register" context={`Continue to your table at ${venue.name}${time ? ` at ${time}` : ''}.`} onSignIn={signIn} />;
-  else if (!account && (page === 'bookings' || page === 'confirmed')) screen = <AccountForm key={route} accounts={accounts} initialMode="login" context="Sign in to see your bookings." onSignIn={signIn} />;
+    : <AccountForm key={route} accounts={accounts} initialMode="register" context={t('Continue to your table at {venue}{time}.', { venue: venue.name, time: time ? t(' at {time}', { time }) : '' })} onSignIn={signIn} />;
+  else if (!account && (page === 'bookings' || page === 'confirmed')) screen = <AccountForm key={route} accounts={accounts} initialMode="login" context={t('Sign in to see your bookings.')} onSignIn={signIn} />;
   else if (needsBookings && !bookingPage?.rows) screen = <section className="inner">
-    <h1>My bookings</h1>
-    {bookingPage?.error ? <><p role="alert">{bookingPage.error}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>Try again</button></> : <p role="status">Loading bookings…</p>}
+    <h1>{t('My bookings')}</h1>
+    {bookingPage?.error ? <><p role="alert">{t(bookingPage.error)}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>{t('Try again')}</button></> : <p role="status">{t('Loading bookings…')}</p>}
   </section>;
   else if (page === 'confirmed' && booking) screen = <Confirmation booking={booking} />;
   else if (page === 'bookings') screen = <BookingCalendar key={route} bookings={myBookings} initialBooking={booking} onCancel={cancelBooking} />;
-  else if (footerPage) screen = <section className="inner information-page"><a className="back" href="#/"><ArrowLeft size={18} />Home</a><h1>{footerPage.title}</h1><p className="terms">This page is being prepared for the Earlyvo launch.</p></section>;
-  else screen = <section className="inner"><h1>Page not found</h1><a className="button primary" href="#/explore">Explore cafés <ArrowRight size={18} /></a></section>;
+  else if (footerPage) screen = <section className="inner information-page"><a className="back" href="#/"><ArrowLeft size={18} />{t('Home')}</a><h1>{t(footerPage.title)}</h1><p className="terms">{t('This page is being prepared for the Earlyvo launch.')}</p></section>;
+  else screen = <section className="inner"><h1>{t('Page not found')}</h1><a className="button primary" href="#/explore">{t('Explore cafés') + ' '}<ArrowRight size={18} /></a></section>;
 
   return (
     <>
-      {intro && <div className="splash" aria-hidden="true"><div className="splash-brand"><img src={logo} alt="" /></div><p>Book early, pay less.</p></div>}
+      {intro && <div className="splash" aria-hidden="true"><div className="splash-brand"><img src={logo} alt="" /></div><p>{t('Book early, pay less.')}</p></div>}
       <div className="site-frame" inert={intro}>
         <a className="skip-link" href="#main-content" onClick={(event) => {
           event.preventDefault();
           document.getElementById('main-content')?.focus();
-        }}>Skip to content</a>
+        }}>{t('Skip to content')}</a>
         <header className="site-header">
           <div className="shell header-content">
-            <a className="wordmark" href="#/" aria-label="Earlyvo home"><img src={logo} alt="Earlyvo" /></a>
-            <nav className="nav" aria-label="Main navigation">
-              <a aria-current={!active ? 'page' : undefined} href="#/"><House size={18} />Home</a>
-              <a aria-current={active === 'explore' ? 'page' : undefined} href="#/explore"><Search size={18} /><span className="desktop-nav-label">Explore</span><span className="touch-nav-label">Search</span></a>
-              {account && <a aria-current={active === 'bookings' ? 'page' : undefined} href="#/bookings"><CalendarDays size={18} /><span className="desktop-nav-label">My bookings</span><span className="touch-nav-label">Bookings</span></a>}
-              <a aria-current={active === 'profile' ? 'page' : undefined} href="#/profile"><CircleUserRound size={18} />Profile</a>
+            <a className="wordmark" href="#/" aria-label={t('Earlyvo home')}><img src={logo} alt="Earlyvo" /></a>
+            <nav className="nav" aria-label={t('Main navigation')}>
+              <a aria-current={!active ? 'page' : undefined} href="#/"><House size={18} />{t('Home')}</a>
+              <a aria-current={active === 'explore' ? 'page' : undefined} href="#/explore"><Search size={18} /><span className="desktop-nav-label">{t('Explore')}</span><span className="touch-nav-label">{t('Search')}</span></a>
+              {account && <a aria-current={active === 'bookings' ? 'page' : undefined} href="#/bookings"><CalendarDays size={18} /><span className="desktop-nav-label">{t('My bookings')}</span><span className="touch-nav-label">{t('Bookings')}</span></a>}
+              <a aria-current={active === 'profile' ? 'page' : undefined} href="#/profile"><CircleUserRound size={18} />{t('Profile')}</a>
             </nav>
-            <span className="location"><MapPin size={16} />Bishkek, Kyrgyzstan</span>
+            <div className="header-tools"><span className="location"><MapPin size={16} />{t('Bishkek, Kyrgyzstan')}</span><LanguagePicker /></div>
           </div>
         </header>
         <main className="shell" id="main-content" tabIndex={-1}>{screen}</main>
@@ -410,5 +419,5 @@ function App() {
 }
 
 export function mountGuest() {
-  createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+  createRoot(document.getElementById('root')!).render(<StrictMode><PreferencesProvider><App /></PreferencesProvider></StrictMode>);
 }

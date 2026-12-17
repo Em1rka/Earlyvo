@@ -1,3 +1,4 @@
+import { LanguagePicker, PreferencesProvider, usePreferences } from '../preferences';
 import { CalendarDays, Clock3, LayoutGrid, LogOut, Store, Utensils } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -25,6 +26,7 @@ const navigation = [
 ];
 
 function App() {
+  const { t } = usePreferences();
   const [route, setRoute] = useState(location.hash);
   const [session, setSession] = useState(() => {
     const stored = readSession<PartnerSession>(sessionKey, { accounts: [], activeEmail: '' });
@@ -196,39 +198,39 @@ function App() {
   }
 
   if (checking || checkError) return <AccessLayout>
-    <h1>Кабинет партнёра</h1>
-    {checking ? <p role="status">Проверяем сессию…</p> : <>
-      <p className="error" role="alert">{checkError}</p>
-      <button type="button" className="button primary" onClick={() => { setCheckError(''); setChecking(true); setCheckingAttempt((value) => value + 1); }}>Повторить</button>
+    <h1>{t('Кабинет партнёра')}</h1>
+    {checking ? <p role="status">{t('Проверяем сессию…')}</p> : <>
+      <p className="error" role="alert">{t(checkError)}</p>
+      <button type="button" className="button primary" onClick={() => { setCheckError(''); setChecking(true); setCheckingAttempt((value) => value + 1); }}>{t('Повторить')}</button>
     </>}
   </AccessLayout>;
   if (!account) return <PartnerAccess key={page === 'register' ? 'register' : 'login'} registering={page === 'register'} accounts={session.accounts} onAccess={access} />;
   if (usesPartnerApi && workspace === undefined) return <AccessLayout>
-    <h1>Кабинет партнёра</h1>
-    {loadError ? <><p className="error" role="alert">{loadError}</p><button type="button" className="button primary" onClick={() => { setLoadError(''); setLoadAttempt((value) => value + 1); }}>Повторить</button></> : <p role="status">Загружаем заведение…</p>}
+    <h1>{t('Кабинет партнёра')}</h1>
+    {loadError ? <><p className="error" role="alert">{t(loadError)}</p><button type="button" className="button primary" onClick={() => { setLoadError(''); setLoadAttempt((value) => value + 1); }}>{t('Повторить')}</button></> : <p role="status">{t('Загружаем заведение…')}</p>}
   </AccessLayout>;
   if (!data) return <AccessLayout>
-    <h1>Добавьте заведение</h1>
-    <p>Заполните карточку кафе или ресторана, чтобы открыть кабинет и настроить ранние брони.</p>
+    <h1>{t('Добавьте заведение')}</h1>
+    <p>{t('Заполните карточку кафе или ресторана, чтобы открыть кабинет и настроить ранние брони.')}</p>
     <div className="partner-onboarding"><VenueForm profile={emptyVenue} onSave={createVenue} submitLabel="Сохранить и открыть кабинет" /></div>
-    {saveError && <p className="error" role="alert">{saveError}</p>}
-    <button type="button" className="button secondary partner-exit" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button>
-    {signOutError && <p className="error" role="alert">{signOutError}</p>}
+    {saveError && <p className="error" role="alert">{t(saveError)}</p>}
+    <button type="button" className="button secondary partner-exit" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" />{' ' + t('Выйти')}</button>
+    {signOutError && <p className="error" role="alert">{t(signOutError)}</p>}
   </AccessLayout>;
 
   return <div className="partner partner-shell">
     <aside className="partner-sidebar">
-      <div className="partner-brand"><a className="wordmark" href="#/overview" aria-label="Earlyvo — обзор"><img src={logo} alt="Earlyvo" /></a><span>Кабинет заведения</span></div>
-      <div className="partner-venue"><span className="partner-venue-icon"><Store size={19} aria-hidden="true" /></span><div><strong>{data.profile.name}</strong><small>Бишкек</small></div></div>
-      <nav aria-label="Разделы кабинета">{navigation.map(({ id, label, icon: Icon }) => <a key={id} href={`#/${id}`} aria-current={current === id ? 'page' : undefined}><Icon size={20} aria-hidden="true" />{label}</a>)}</nav>
-      <div className="partner-sidebar-bottom"><button type="button" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" /> Выйти</button></div>
+      <div className="partner-brand"><a className="wordmark" href="#/overview" aria-label={t('Earlyvo — обзор')}><img src={logo} alt="Earlyvo" /></a><span>{t('Кабинет заведения')}</span></div>
+      <div className="partner-venue"><span className="partner-venue-icon"><Store size={19} aria-hidden="true" /></span><div><strong>{data.profile.name}</strong><small>{t('Бишкек')}</small></div></div>
+      <nav aria-label={t('Разделы кабинета')}>{navigation.map(({ id, label, icon: Icon }) => <a key={id} href={`#/${id}`} aria-current={current === id ? 'page' : undefined}><Icon size={20} aria-hidden="true" />{t(label)}</a>)}</nav>
+      <div className="partner-sidebar-bottom"><LanguagePicker /><button type="button" disabled={signingOut} onClick={signOut}><LogOut size={18} aria-hidden="true" />{' ' + t('Выйти')}</button></div>
     </aside>
     <main id="partner-content" className="partner-content" tabIndex={-1}>
       <div className="partner-context"><span>{data.profile.name}</span><span>{account.name}</span></div>
-      {signOutError && <p className="error" role="alert">{signOutError}</p>}
-      {saveError && <p className="error" role="alert">{saveError}</p>}
+      {signOutError && <p className="error" role="alert">{t(signOutError)}</p>}
+      {saveError && <p className="error" role="alert">{t(saveError)}</p>}
       {needsBookings && !bookingPage?.rows ? <section className="partner-panel">
-        {bookingPage?.error ? <><p className="error" role="alert">{bookingPage.error}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>Повторить</button></> : <p role="status">Загружаем брони…</p>}
+        {bookingPage?.error ? <><p className="error" role="alert">{t(bookingPage.error)}</p><button type="button" className="button secondary" onClick={() => setBookingAttempt((value) => value + 1)}>{t('Повторить')}</button></> : <p role="status">{t('Загружаем брони…')}</p>}
       </section> : <>
         {current === 'overview' && <Overview data={data} />}
         {current === 'bookings' && <Bookings bookings={data.bookings} selectedId={selectedId} onUpdate={updateBooking} onRefresh={usesPartnerApi ? () => setBookingAttempt((value) => value + 1) : undefined} />}
@@ -240,4 +242,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<PreferencesProvider partner><App /></PreferencesProvider>);

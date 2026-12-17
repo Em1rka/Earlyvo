@@ -1,3 +1,5 @@
+import { formatKyrgyzDate } from './translations/kyrgyz-date';
+
 export const categories = ['Coffee', 'Desserts', 'Brunch'] as const;
 export type Category = (typeof categories)[number];
 
@@ -41,6 +43,7 @@ export function bookingVenue(booking: Booking) {
 export const discountTerms = 'Applies to food and non-alcoholic drinks on the regular menu. Pay at the venue.';
 const localDate = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Bishkek', year: 'numeric', month: 'numeric', day: 'numeric' });
 const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bishkek', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const supportsKyrgyzDates = Intl.DateTimeFormat.supportedLocalesOf('ky').length > 0;
 
 export function bishkekDate(instant = new Date()) {
   const parts = localDate.formatToParts(instant);
@@ -57,8 +60,10 @@ export function canCancel(booking: Booking, instant = new Date()) {
   return booking.status === 'confirmed' && `${booking.date} ${booking.time}` > `${bishkekDate(instant)} ${localTime.format(instant)}`;
 }
 
-export function formatDate(date: string, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+export function formatDate(date: string, options: Intl.DateTimeFormatOptions, language = 'en') {
+  const value = new Date(`${date}T00:00:00Z`);
+  if (language === 'ky' && !supportsKyrgyzDates) return formatKyrgyzDate(value, options);
+  return new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' }).format(value);
 }
 
 export function slotsFor(venue: Venue, date: string, bookings: Booking[]) {

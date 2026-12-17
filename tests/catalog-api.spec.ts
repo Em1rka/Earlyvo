@@ -107,6 +107,12 @@ test('publishes a venue, menu and offer from the partner UI to a signed-out gues
     await expect(page.getByText(/Слот закрыт\./)).toBeVisible();
     await guest.reload();
     await expect(guest.getByText('No open offers right now.')).toBeVisible();
+    await guest.getByRole('combobox', { name: 'Language' }).selectOption('ru');
+    await expect(guest.getByRole('heading', { name: 'Предложения за раннюю бронь' })).toBeVisible();
+    await guest.getByRole('combobox', { name: 'Язык' }).selectOption('ky');
+    await expect(guest.getByRole('heading', { name: 'Эрте ээлөө сунуштары' })).toBeVisible();
+    await expect(guest.getByText('Азыр жеткиликтүү сунуштар жок.')).toBeVisible();
+    await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
   } finally {
     await guest.close();
   }
